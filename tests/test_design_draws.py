@@ -64,7 +64,7 @@ _FIELDS = design_draws.DESIGN_FIELDS
 
 @pytest.fixture(scope="module")
 def development():
-    """The shipped development experiment."""
+    """The hair bundle's development experiment."""
     return read_experiment(config.experiments_folder(_MODEL) / "development.json")
 
 

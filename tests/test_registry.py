@@ -3,7 +3,7 @@ registered from it, as the window and the command line register them as they sta
 
 WHAT THIS LOCKS DOWN
     * Before any model is registered the registry lists none, and the configuration's live lists of models and labels
-      are empty; registering the shipped typed model from its file lists it, with its labels, as a model of one's own
+      are empty; registering the suites' hair bundle from its file lists it, with its labels, as a model of one's own
       whose kernel can simulate it, and taking it out again empties the lists once more.
     * A name the registry does not hold, a name an earlier PRISM shipped among them, is no model: it has no entry, is
       no model of one's own and has no drift that reads the state.
@@ -14,7 +14,7 @@ _TYPED = "HAIRBUNDLEGATINGSPRING3D"
 
 
 def test_the_registry_holds_typed_models_alone():
-    """No model is listed until one is registered from its file; the shipped typed model, registered from its file,
+    """No model is listed until one is registered from its file; the suites' hair bundle, registered from its file,
     is listed with its labels as a model of one's own, and taking it out empties the lists; a name the registry does not
     hold, one an earlier PRISM shipped among them, has no entry."""
     held = [registry.get(name) for name in registry.user_model_names()]     # registered by tests before this one

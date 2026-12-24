@@ -1,7 +1,7 @@
 """What the suites of the fused simulator share: the C printer's (test_kernel_printer.py), the card's kernel's
 (test_fused_kernel.py) and the processor's copy's (test_cpu_kernel.py).
 
-The shipped typed model, registered from its file and taken out again (``shipped_models``), the small test models
+The suites' hair bundle, registered from its file and taken out again (``typed_models``), the small test models
 written under a folder of the suite's own beside it (``kernel_models``), and the synthetic model typed for the
 printer's check alone; the points the printed expressions are checked at, on the card or the processor,
 and the reference they are checked against, the plain stepping's evaluation (core/Models/stepping.py) of the forms the
@@ -23,11 +23,11 @@ from core.SBI import clock
 from core.Solvers import fused
 from tests._fixtures import SMALL_MODELS, small_models_registered
 
-SHIPPED = ("HAIRBUNDLEGATINGSPRING3D",)
+HAIR_BUNDLE = ("HAIRBUNDLEGATINGSPRING3D",)
 # The small test models of one's own (tests/_fixtures.py), written for the suites alone: one with no parameter, one
 # with two.
 SMALL = SMALL_MODELS
-TYPED_AND_SMALL = SHIPPED + SMALL
+TYPED_AND_SMALL = HAIR_BUNDLE + SMALL
 POINTWISE = TYPED_AND_SMALL + ("SYNTHETIC",)
 _TYPED = "HAIRBUNDLEGATINGSPRING3D"
 _CARD = torch.device("cuda")
@@ -37,12 +37,12 @@ _TONE = {"amp": 2.0, "freq": 0.226, "phase": 0.3, "offset": 0.1}
 
 
 class _Synthetic:
-    """A model typed for the check alone, using what no shipped model does: every whitelisted function, every case of a
-    power the printer tells apart (0.5, -0.5, -1, 1, 2, 3, -2, an exponent a hair from 2 and one a hair from 0.5, a
-    general one, a symbol, a number base), runs of numbers at the front of a sum and of a product, a noise strength
-    that goes negative and one that goes NaN, and two number intermediates: k1, read by a drift as a factor, where
-    writing it in changes no rounding, and z, which joins a run of numbers once written in, read by a drift and by the
-    channel run, where the kernel's forms and the model's own closures part."""
+    """A model typed for the check alone, using what the hair bundle does not: every whitelisted function, every case of
+    a power the printer tells apart (0.5, -0.5, -1, 1, 2, 3, -2, an exponent a hair from 2 and one a hair from 0.5, a
+    general one, a symbol, a number base), runs of numbers at the front of a sum and of a product, a noise strength that
+    goes negative and one that goes NaN, and two number intermediates: k1, read by a drift as a factor, where writing it
+    in changes no rounding, and z, which joins a run of numbers once written in, read by a drift and by the channel run,
+    where the kernel's forms and the model's own closures part."""
 
     def __init__(self):
         self.compiled = user_model.parse_user_model(
@@ -63,13 +63,13 @@ class _Synthetic:
 
 
 @contextlib.contextmanager
-def shipped_models():
-    """The shipped typed model, registered from its file as the window and the command line register it, by name, and
+def typed_models():
+    """The suites' hair bundle, registered from its file as the window and the command line register it, by name, and
     the synthetic model under "SYNTHETIC". The models this registered are taken out again when the block ends."""
     before = set(registry.user_model_names())
     registry.load_user_models()
     try:
-        found = {name: registry.get(name) for name in SHIPPED}
+        found = {name: registry.get(name) for name in HAIR_BUNDLE}
         assert all(spec is not None for spec in found.values()), registry.load_errors
         found["SYNTHETIC"] = _Synthetic()
         yield found
@@ -81,10 +81,10 @@ def shipped_models():
 
 @contextlib.contextmanager
 def kernel_models(root):
-    """``shipped_models``, and the small test models written under ``root`` and registered beside them, by name: each
+    """``typed_models``, and the small test models written under ``root`` and registered beside them, by name: each
     suite's ``specs`` fixture holds them for its module. The models this registered are taken out again when the block
     ends."""
-    with shipped_models() as found, small_models_registered(root) as small:
+    with typed_models() as found, small_models_registered(root) as small:
         yield {**found, **{name: registry.get(name) for name in small}}
 
 # ── the printed expressions' points and reference ─────────────────────────────────────────────────────────────────────

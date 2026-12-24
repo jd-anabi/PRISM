@@ -723,9 +723,9 @@ def test_every_sets_infer_cell_flag_reaches_infer_cell_sets_as_a_keyword(tool_en
 
 def test_a_cell_is_simulated_at_the_design_the_pass_rule_reads_for_the_posterior(tool_env, monkeypatch):
     """``sets infer --cell`` reads its design by its name as the pass rule reads its designs: the file named for it when
-    it records the posterior's channels, else its one twin that does. So the shipped ``bench`` design is
+    it records the posterior's channels, else its one twin that does. So the hair bundle's ``bench`` design is
     ``bench-two.json`` for a posterior of x and p, and ``bench.json`` for one of x alone, the twin beside it never
-    read; the shipped files are read where they stand, and nothing is written there."""
+    read; the suites' files are read where they stand, and nothing is written there."""
     from core import experiments
     from core.SBI import set_inference, set_records
     bounds, cell, root = tool_env
@@ -818,7 +818,7 @@ def test_an_experiment_is_named_in_the_bench_folder_alone(tool_env, monkeypatch,
         assert held.read == [config.bench_experiments_folder(cfg.model) / "bench_1.json"], typed
     held.read.clear()
     assert main(_sets_cell_argv(bounds)) == 0
-    assert held.read == [config.experiments_folder(cfg.model) / "bench.json"], "the shipped bench design, by its name"
+    assert held.read == [config.experiments_folder(cfg.model) / "bench.json"], "the bench design, by its name"
     for bad in ("other/bench_1", "bench/", "bench/a/b", "../bench/bench_1", "/bench_1", "bench/..", "Bench/x/../y"):
         for flags in (["--experiment", bad, "--recording", "a.npy=tone@0.001"], ["--cell", "c.txt", "--design", bad]):
             held.loads.clear()

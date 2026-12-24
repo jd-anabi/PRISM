@@ -79,7 +79,7 @@ def test_master_bounds_pair_share_one_nd_section():
 
 
 def test_every_master_cell_is_strictly_interior_to_the_master_box():
-    """A ground truth ON a bound is the hazard the archived cell_2 shipped with (tau_c = 0, temp = 0
+    """A ground truth ON a bound is the hazard the archived cell_2 had (tau_c = 0, temp = 0
     sat exactly on their lower edges), which is why those marginals could only ever be one-sided.
     Strictly interior, with no exceptions, is the property the master cells were built to have."""
     for cell in _MASTER_CELLS:
@@ -103,10 +103,10 @@ def test_every_master_cell_injects_under_every_mode():
     assert seen == {"spontaneous", "forced"}, seen
 
 
-# Every cell file shipped for the model PRISM ships, with the bounds file it is meant for: (model, cell, bounds), the
+# Every cell file of the suites' hair bundle, with the bounds file it is meant for: (model, cell, bounds), the
 # cell in the model's folder of cells and the bounds file in its folder of bounds files. The typed model's cells of one
 # box go with the folder's master box, the spontaneous one with its own, and the tier-1 cell with the tier-1 box.
-_SHIPPED_CELLS = (
+_HAIR_BUNDLE_CELLS = (
     (TYPED_MODEL, "master_entrained.txt", "master.txt"),
     (TYPED_MODEL, "master_spont.txt", "master_spont.txt"),
     (TYPED_MODEL, "master_spont_tier1.txt", "master_tier1.txt"),
@@ -114,14 +114,14 @@ _SHIPPED_CELLS = (
 )
 
 
-def test_every_shipped_cell_goes_with_the_bounds_file_it_is_meant_for():
-    """Every cell file of the model PRISM ships is read against the bounds file it is meant for, as the Inference
+def test_every_hair_bundle_cell_goes_with_the_bounds_file_it_is_meant_for():
+    """Every cell file of the suites' hair bundle is read against the bounds file it is meant for, as the Inference
     step reads a cell it is handed (``cli.validate_gt_file``), with no complaint; the table holds every such file, so
     a cell added to its folder fails here until it is paired. The tier-1 cell handed the forced master box
     is refused under ``cell``: that box infers f_scale, which a tier-1 cell does not carry."""
-    shipped = sorted((model, path.relative_to(cells_folder(model)).as_posix()) for model in (TYPED_MODEL,)
+    there = sorted((model, path.relative_to(cells_folder(model)).as_posix()) for model in (TYPED_MODEL,)
                      for path in cells_folder(model).glob("*.txt"))
-    assert shipped == [(model, cell) for model, cell, _bounds in _SHIPPED_CELLS], shipped
+    assert there == [(model, cell) for model, cell, _bounds in _HAIR_BUNDLE_CELLS], there
 
     def configuration(model, bounds):
         cfg = cli.make_sim_config(model, _labels(model), registry.state_dep_drift(model),
@@ -129,7 +129,7 @@ def test_every_shipped_cell_goes_with_the_bounds_file_it_is_meant_for():
         cfg.hw = config.cpu_device()
         return cfg
 
-    for model, cell, bounds in _SHIPPED_CELLS:
+    for model, cell, bounds in _HAIR_BUNDLE_CELLS:
         assert cli.validate_gt_file(configuration(model, bounds), str(cells_folder(model) / cell)) == [], (cell, bounds)
     with pytest.raises(Refusal) as refused:
         cli.load_and_validate_gt(configuration(TYPED_MODEL, "master.txt"),
@@ -176,7 +176,7 @@ def test_the_bounds_files_reader_refuses_a_line_it_cannot_read_naming_it(tmp_pat
     from core.refusals import Refusal
     master = (bounds_folder(_NAD) / "master.txt").read_bytes().decode("utf-8").replace("\r\n", "\n")
     labels = _labels()
-    shipped = file_manager.parse_bounds_file(str(bounds_folder(_NAD) / "master.txt"))
+    unbroken = file_manager.parse_bounds_file(str(bounds_folder(_NAD) / "master.txt"))
     for line, lenient_k in (("k in (a, b)", (None, ())), ("k in (0.01, )", (None, (0.01,))),
                             ("k in (1, 2, 3)", (None, (1.0, 2.0, 3.0))), ("k 0.01 5", (None, ())),
                             ("k = 0.5", (None, ())), ("k in (0.01, 5) # a remark", (None, ())),
@@ -198,16 +198,16 @@ def test_the_bounds_files_reader_refuses_a_line_it_cannot_read_naming_it(tmp_pat
             assert (e.value.field, str(e.value)) == ("bounds", said), str(e.value)
             continue
         params, rescale, forcing, _ = file_manager.parse_bounds_file(str(path), strict=False)
-        assert params.get("k") == lenient_k and (rescale, forcing) == shipped[1:3], (line, params.get("k"))
-        assert [name for name in params if name != "k"] == [name for name in shipped[0] if name != "k"]
+        assert params.get("k") == lenient_k and (rescale, forcing) == unbroken[1:3], (line, params.get("k"))
+        assert [name for name in params if name != "k"] == [name for name in unbroken[0] if name != "k"]
     for text in (master.replace("\n", "\r\n"), master.replace("k in (0.01, 5)", "k in [0.01, 5]"),
                  master.replace("k in (0.01, 5)", "k (nm) in (0.01, 5)"),
                  master.replace("k in (0.01, 5)", "\t k in (0.01,5)  "),
                  "\n\n" + master + "\n# Notes\nwritten freely, under a header that names no section\n\n"):
         path = tmp_path / "fine.txt"
         path.write_bytes(text.encode("utf-8"))
-        assert file_manager.parse_bounds_file(str(path))[:3] == shipped[:3], text
-        assert file_manager.parse_bounds_file(str(path), strict=False)[:3] == shipped[:3], text
+        assert file_manager.parse_bounds_file(str(path))[:3] == unbroken[:3], text
+        assert file_manager.parse_bounds_file(str(path), strict=False)[:3] == unbroken[:3], text
 
 
 def test_a_bounds_cell_or_units_file_saved_with_a_byte_order_mark_reads_as_any_other(tmp_path):
@@ -215,15 +215,15 @@ def test_a_bounds_cell_or_units_file_saved_with_a_byte_order_mark_reads_as_any_o
     every section included. Read with the mark kept, the first line's heading was not seen as one and the lines under
     it were read under no section, so they were dropped without a word: a bounds file lost the parameters of its first
     section, which decides what is inferred, a cell file its initial conditions, and a units file its units. Each file
-    here is a shipped one's own bytes with the mark before them."""
-    for shipped, read in ((bounds_folder(_NAD) / "master.txt", file_manager.parse_bounds_file),
+    here is one of the hair bundle's, its own bytes with the mark before them."""
+    for source, read in ((bounds_folder(_NAD) / "master.txt", file_manager.parse_bounds_file),
                           (cells_folder(_NAD) / "master_weak.txt", file_manager.parse_values_file),
                           (config.units_file(_NAD), file_manager.parse_units_file)):
-        marked = tmp_path / shipped.name
-        marked.write_bytes(b"\xef\xbb\xbf" + shipped.read_bytes())
-        plain = read(str(shipped))
-        assert plain[0], f"{shipped.name}: its first section is empty, so the check would be empty"
-        assert read(str(marked)) == plain, f"{shipped.name}, saved with a byte-order mark, reads as another file"
+        marked = tmp_path / source.name
+        marked.write_bytes(b"\xef\xbb\xbf" + source.read_bytes())
+        plain = read(str(source))
+        assert plain[0], f"{source.name}: its first section is empty, so the check would be empty"
+        assert read(str(marked)) == plain, f"{source.name}, saved with a byte-order mark, reads as another file"
 
 
 # ── the end-of-run artifact writes are atomic ─────────────────────────────────────────────────────

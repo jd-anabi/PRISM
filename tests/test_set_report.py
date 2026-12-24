@@ -5,8 +5,8 @@ the training drew such a design; and, given a threshold, which variable is neede
 not by a posterior trained without it. Written as a record of kind diagnostic.
 
 WHAT THESE LOCK DOWN.
-On the processor, for the typed 3D model on its master box, a set posterior of the shipped development family of two
-variables (x kept in every design, p in half of them) and one of the development family of x alone, both from one
+On the processor, for the typed 3D model on its master box, a set posterior of the hair bundle's development family of
+two variables (x kept in every design, p in half of them) and one of the development family of x alone, both from one
 prior, their networks fresh, the simulation standing in (each observation's truths the calibration's own draws and its
 recordings made up as the set simulation call reduces its own):
     * a variable is claimed needed for a parameter only when some pair of a design and a subset holding it reaches the

@@ -1,10 +1,11 @@
 """The fused simulation kernel on the card: each recording of a typed model simulated by one thread, the record clock,
 the noise and the drive inside the kernel, and only the frames written.
 
-THE STEP. On unit normals the kernel reads from a buffer, each shipped typed model's kernel steps as the plain stepping
-(core/Models/stepping.py) does when it is handed the same normals and the same drive, over a settling and then frames,
-spontaneous and, for a model with an entry point, driven: compiled without contraction into fused multiply-adds, on
-either step, to the bit; compiled with the contraction, as every call's kernel is, within a single-precision tolerance.
+THE STEP. On unit normals the kernel reads from a buffer, the kernel of the suites' hair bundle and of each small model
+steps as the plain stepping (core/Models/stepping.py) does when it is handed the same normals and the same drive, over a
+settling and then frames, spontaneous and, for a model with an entry point, driven: compiled without contraction into
+fused multiply-adds, on either step, to the bit; compiled with the contraction, as every call's kernel is, within a
+single-precision tolerance.
 
 THE RANDOM NUMBERS. Philox4x32-10 gives Random123's published answers; two calls draw different noise, and so do the
 recordings of one row; a key drawn again after torch's processor generator is restored, or made from a seed, reproduces
@@ -29,7 +30,7 @@ own frames alone; the measurement noise is a stream of its own, normal in shape;
 but NVIDIA's own trigonometry, and one whose PTX does is refused as it is built, before it is loaded, the refusal
 counting the lines found in words that fit the count; and what the kernel would misread is refused before the launch.
 
-Every test runs on the card. Nothing here writes a file: the shipped models are registered in memory and taken out again.
+Every test runs on the card. Nothing here writes a file: the models are registered in memory and taken out again.
 """
 import functools
 import re
@@ -52,7 +53,7 @@ pytestmark = pytest.mark.gpu
 
 @pytest.fixture(scope="module")
 def specs(tmp_path_factory):
-    """The shipped typed model, registered from its file as the window and the command line register it, and the small
+    """The suites' hair bundle, registered from its file as the window and the command line register it, and the small
     test models written under a folder of the module's own (and the printer's synthetic model with them, which this
     module does not use). The models this registered are taken out again when the module ends."""
     with kernel_models(tmp_path_factory.mktemp("small")) as found:
@@ -464,7 +465,7 @@ def test_the_plain_step_is_the_steppings(specs, name, driven):
 
 @pytest.mark.parametrize("name, driven", _STEPPED)
 def test_the_corrected_step_is_the_steppings(specs, name, driven):
-    """The kernel's corrected step, wherever the model admits it (each shipped model does), is the plain stepping's
+    """The kernel's corrected step, wherever the model admits it (each of these does), is the plain stepping's
     corrected step on the same normals and the same drive: to the bit compiled without the contraction into fused
     multiply-adds, within 1e-4 compiled with it."""
     spec = specs[name]
@@ -636,7 +637,7 @@ def test_measurement_noise_is_its_own_stream(specs):
 @pytest.mark.parametrize("corrected", [False, True])
 @pytest.mark.parametrize("name", TYPED_AND_SMALL)
 def test_the_kernel_carries_no_double_precision_but_nvidias_trigonometry(specs, name, corrected):
-    """Single precision only: the whole kernel of the shipped typed model and of each small test model, its
+    """Single precision only: the whole kernel of the suites' hair bundle and of each small test model, its
     noise drawn or read from a buffer, spontaneous and, for a model with an entry point, with one and with three
     components a recording, holds no double-precision instruction but the three inside NVIDIA's own sin, cos and tan."""
     compiled = specs[name].compiled

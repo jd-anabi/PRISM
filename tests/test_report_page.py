@@ -983,7 +983,7 @@ def test_what_the_pages_presses_cannot_read_is_refused_under_the_pages_own_rows(
 
 
 def test_the_map_runs_at_the_chosen_design_through_read_design(tmp_path, monkeypatch):
-    """"Map at this design" hands the map the experiment the checks read the design from for this posterior, the bench
+    """"Map at this set" hands the map the experiment the checks read the design from for this posterior, the bench
     design's twin of two variables, with eight draws and no cells named while all are ticked; with one unticked, those
     left, by name. A design that is refused is refused under the page's own row."""
     from core.refusals import Refusal

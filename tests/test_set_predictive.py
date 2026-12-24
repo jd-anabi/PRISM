@@ -20,7 +20,7 @@ On the processor:
       and counted beside the flagged; each test's draws left out are those not finite among the draws it went
       through to read its full count, and a figure's band is read over the draws its recording's tests read, a draw
       drawn again after them read by neither, no p-value changing;
-    * the tests are three a recording, 6, 12 and 96 at the three shipped designs, and fewer draws than a hundred times
+    * the tests are three a recording, 6, 12 and 96 at the three designs, and fewer draws than a hundred times
       the tests are refused under the draws before anything is simulated, as are the observations, the device, the
       seed and a check given neither a design nor an observation, or both;
     * a recording's readable statistics are its own alone and in a batch, read in its own units: its spectrum's level
@@ -328,12 +328,12 @@ def test_a_draw_or_a_statistic_that_is_not_finite_is_left_out_and_counted():
 # ── the tests and the draws ──────────────────────────────────────────────────────────────────────────────────────────
 def test_the_tests_are_three_a_recording(cfg, held, monkeypatch):
     """Each recording is judged by three statistics, so an observation by three tests a recording: 6, 12 and 96 at the
-    three shipped designs of the typed model, two spontaneous recordings, the bench's four and the largest's thirty-two,
+    three designs of the typed model, two spontaneous recordings, the bench's four and the largest's thirty-two,
     whose least draws are 600, 1,200 and 9,600. A check of the largest at 9,599 draws is refused under the draws, and
     at 9,600 reaches the simulation."""
     folder = config.experiments_folder(_NAME)
-    shipped = {name: read_experiment(folder / f"{name}.json") for name in ("spontaneous-pair", "bench", "largest")}
-    counts = {name: set_predictive.count_tests(len(design.recordings)) for name, design in shipped.items()}
+    files = {name: read_experiment(folder / f"{name}.json") for name in ("spontaneous-pair", "bench", "largest")}
+    counts = {name: set_predictive.count_tests(len(design.recordings)) for name, design in files.items()}
     assert counts == {"spontaneous-pair": 6, "bench": 12, "largest": 96}
     assert {name: set_predictive.DRAWS_A_TEST * count for name, count in counts.items()} == {
         "spontaneous-pair": 600, "bench": 1200, "largest": 9600}
@@ -347,7 +347,7 @@ def test_the_tests_are_three_a_recording(cfg, held, monkeypatch):
 
     monkeypatch.setattr(set_calibration, "simulated_observations", simulate)
     monkeypatch.setattr(set_predictive.torch.cuda, "is_available", lambda: True)
-    largest = shipped["largest"]
+    largest = files["largest"]
     with pytest.raises(Refusal) as refused:
         set_predictive.predictive_check_sets(cfg, held.full, design=largest, draws=9599, store=held.store)
     assert refused.value.field == "draws" and "9600" in str(refused.value).replace(",", ""), str(refused.value)

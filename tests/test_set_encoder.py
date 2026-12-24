@@ -98,7 +98,7 @@ _ABSENT = {"present": False, "frames": 0, "condition": -1, "kind": -1, "entry": 
 
 @pytest.fixture(scope="module")
 def development():
-    """The shipped development experiment."""
+    """The hair bundle's development experiment."""
     return read_experiment(config.experiments_folder(_MODEL) / "development.json")
 
 
@@ -1653,7 +1653,7 @@ _PRESENCE = list(range(*_SPANS_TWO["presence"]))
 
 @pytest.fixture(scope="module")
 def development_two():
-    """The shipped development experiment of two variables: x always kept, p in half the designs."""
+    """The hair bundle's development experiment of two variables: x always kept, p in half the designs."""
     return read_experiment(config.experiments_folder(_MODEL) / "development-two.json")
 
 

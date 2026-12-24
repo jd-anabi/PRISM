@@ -2057,7 +2057,7 @@ def build_input_use_record(store, cfg, *, posterior: str, prior: str, rises: "di
                             results=results, created=created)
 
 
-def shipped_digest(name: str) -> str:
+def hair_bundle_digest(name: str) -> str:
     """The digest a record names the hair bundle's experiment ``name`` by, of its file as it is."""
     from core import config, experiments
     from core.SBI import check_sets
@@ -2069,9 +2069,9 @@ def build_timing_record(store, cfg, *, prior: str, experiment: str = "developmen
                         minutes: float = 360.0, created=None, digest: "str | None" = "") -> str:
     """A timing of a short fit's record in ``store`` as the set path writes one, made from the prior ``prior`` for the
     experiment ``experiment``: one pass of ``pass_s`` seconds, and a training of about ``minutes``; made at ``created``
-    (now when None). ``digest`` names that experiment as it was: by default the hair bundle's shipped one of the name, and
+    (now when None). ``digest`` names that experiment as it was: by default the hair bundle's own of the name, and
     with None the record names it by nothing but its name. Returns its id."""
-    named = {} if digest is None else {"sha256": digest or shipped_digest(experiment)}
+    named = {} if digest is None else {"sha256": digest or hair_bundle_digest(experiment)}
     return write_diagnostic(store, cfg, diagnostic="sets", variant="timing", parents={"prior": prior},
                             settings={"experiment": experiment, "seed": 1, "wall_s": 21600.0},
                             results={"mode": "sets", "what": "set timing",

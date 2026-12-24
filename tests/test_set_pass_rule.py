@@ -91,8 +91,8 @@ def cfg(models):
 
 @pytest.fixture(scope="module")
 def held(cfg, tmp_path_factory):
-    """A set posterior of the shipped development family, recordings of 1 to 10 s, reading the generic set without the
-    learned part, its networks fresh, written with its prior in a store of its own."""
+    """A set posterior of the hair bundle's development family, recordings of 1 to 10 s, reading the generic set without
+    the learned part, its networks fresh, written with its prior in a store of its own."""
     store = ArtifactStore(tmp_path_factory.mktemp("set-pass-rule"))
     prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
     experiment = read_experiment(config.experiments_folder(_NAME) / "development.json")
@@ -113,7 +113,7 @@ def held(cfg, tmp_path_factory):
 
 @pytest.fixture(scope="module")
 def two(cfg, held):
-    """A set posterior of the shipped development family of two variables, x kept in every design and p in half of
+    """A set posterior of the hair bundle's development family of two variables, x kept in every design and p in half of
     them, recordings of 1 to 10 s, reading the generic set on each variable and the between set on the pair without the
     learned part, its networks fresh, written with the held posterior's prior to its store."""
     posterior, experiment = two_variable_set_posterior(held.store, cfg, held.prior, name="two")
@@ -553,7 +553,7 @@ def test_a_design_with_no_twin_or_two_is_refused_naming_the_files(cfg, held, two
     words. One of the rule's three needs no file: the same files, named for the bench design, leave the posterior its
     set made from its own experiment, which the rule checks it at."""
     folder = config.experiments_folder(_NAME)
-    shipped = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
+    texts = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
     monkeypatch.setattr(set_pass_rule.config, "experiments_folder", lambda model: tmp_path)
 
     def holding(files: dict, name: str):
@@ -562,10 +562,10 @@ def test_a_design_with_no_twin_or_two_is_refused_naming_the_files(cfg, held, two
         for ending, text in files.items():
             (tmp_path / f"{name}{ending}.json").write_text(text, encoding="utf-8")
 
-    for files, posterior, named in (({"": shipped["bench"]}, two.posterior, ["usual.json"]),
-                                    ({"-two": shipped["bench-two"]}, held.posterior, ["usual-two.json"]),
-                                    ({"": shipped["bench"], "-two": shipped["bench-two"],
-                                      "-copy": shipped["bench-two"]}, two.posterior,
+    for files, posterior, named in (({"": texts["bench"]}, two.posterior, ["usual.json"]),
+                                    ({"-two": texts["bench-two"]}, held.posterior, ["usual-two.json"]),
+                                    ({"": texts["bench"], "-two": texts["bench-two"],
+                                      "-copy": texts["bench-two"]}, two.posterior,
                                      ["usual-copy.json", "usual-two.json"]),
                                     ({}, held.posterior, ["usual"]),
                                     ({"": "{ not an experiment"}, held.posterior, ["usual.json"])):
@@ -574,7 +574,7 @@ def test_a_design_with_no_twin_or_two_is_refused_naming_the_files(cfg, held, two
             set_pass_rule.read_design(cfg, posterior, "usual")
         said = str(refused.value)
         assert refused.value.field == "design" and all(name in said for name in named), (files.keys(), said)
-        mismatched = files.get("") == shipped["bench"] or "-two" in files
+        mismatched = files.get("") == texts["bench"] or "-two" in files
         assert said.startswith("The design 'usual' is read from ") == mismatched, (files.keys(), said)
         assert ("whose observed variables are those the posterior " in said) == mismatched, (files.keys(), said)
         assert "channel" not in said, (files.keys(), said)
@@ -592,9 +592,9 @@ def test_a_design_whose_only_twin_cannot_be_read_is_refused_naming_it_with_why(c
     of the files read none is: with the file named for the design there, and without it. Two that cannot be read are each
     named. With a twin that can be read among them nothing is refused."""
     folder = config.experiments_folder(_NAME)
-    shipped = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
+    texts = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
     monkeypatch.setattr(set_pass_rule.config, "experiments_folder", lambda model: tmp_path)
-    broken = shipped["bench-two"].replace(",", "", 1)
+    broken = texts["bench-two"].replace(",", "", 1)
 
     def refused_with(**files) -> str:
         for one in tmp_path.iterdir():
@@ -612,15 +612,15 @@ def test_a_design_whose_only_twin_cannot_be_read_is_refused_naming_it_with_why(c
         (problem,) = unread.value.problems
         return problem.message
 
-    said = refused_with(**{"usual": shipped["bench"], "usual-two": broken})
+    said = refused_with(**{"usual": texts["bench"], "usual-two": broken})
     assert "of the files read ('usual.json'), none is" in said, said
     assert "'usual-two.json', named after it, cannot be read" in said and why("usual-two").rstrip(".") in said, said
     said = refused_with(**{"usual-two": broken})
     assert "of the files read" not in said, said
     assert "'usual-two.json', named after it, cannot be read" in said and why("usual-two").rstrip(".") in said, said
-    said = refused_with(**{"usual": shipped["bench"], "usual-two": broken, "usual-again": "{ not an experiment"})
+    said = refused_with(**{"usual": texts["bench"], "usual-two": broken, "usual-again": "{ not an experiment"})
     assert all(f"'{name}.json', named after it, cannot be read" in said for name in ("usual-again", "usual-two")), said
-    (tmp_path / "usual-third.json").write_text(shipped["bench-two"], encoding="utf-8")
+    (tmp_path / "usual-third.json").write_text(texts["bench-two"], encoding="utf-8")
     assert set_pass_rule.read_design(cfg, two.posterior, "usual").name == "usual-third"
 
 
@@ -634,7 +634,7 @@ def test_the_file_named_for_a_design_is_read_first_and_a_twin_that_cannot_be_rea
     naming it, and the one twin whose channels are the posterior's is read, so that a posterior of x and p is checked
     at ``bench-two.json`` beside ``bench-broken.json``."""
     folder = config.experiments_folder(_NAME)
-    shipped = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
+    texts = {name: (folder / f"{name}.json").read_text(encoding="utf-8") for name in ("bench", "bench-two")}
     monkeypatch.setattr(set_pass_rule.config, "experiments_folder", lambda model: tmp_path)
     caplog.set_level(logging.INFO, logger="core")
 
@@ -650,11 +650,11 @@ def test_the_file_named_for_a_design_is_read_first_and_a_twin_that_cannot_be_rea
 
     broken = "{ not an experiment"
     for files, at, posterior, read, skipped in (
-            ({"bench": shipped["bench"], "bench-slow": shipped["bench"], "bench-two": shipped["bench-two"]}, held,
+            ({"bench": texts["bench"], "bench-slow": texts["bench"], "bench-two": texts["bench-two"]}, held,
              held.posterior, "bench", False),
-            ({"bench": shipped["bench"], "bench-broken": broken, "bench-two": shipped["bench-two"]}, held,
+            ({"bench": texts["bench"], "bench-broken": broken, "bench-two": texts["bench-two"]}, held,
              held.posterior, "bench", False),
-            ({"bench": shipped["bench"], "bench-broken": broken, "bench-two": shipped["bench-two"]}, two,
+            ({"bench": texts["bench"], "bench-broken": broken, "bench-two": texts["bench-two"]}, two,
              two.posterior, "bench-two", True)):
         holding(**files)
         caplog.clear()

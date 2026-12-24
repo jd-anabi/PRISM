@@ -9,7 +9,7 @@ on the synthetic model, whose noise names its own variable; the check takes it o
 corrected step's arithmetic is held over the whole grammar too. The kernel's suites hold the kernel to the stepping, on
 the card and on the processor.
 
-DOUBLE PRECISION. From each shipped cell of the typed 3D model, at its parameters and its starts, over a settling and
+DOUBLE PRECISION. From each cell file of the typed 3D model, at its parameters and its starts, over a settling and
 then frames on the record clock at the cell's time scale, driven by the cell's tone where it has one, in double
 precision, every fine point is finite and every variable moves.
 
@@ -18,7 +18,7 @@ step converges at order two and its plain step at order one.
 
 AND: the corrected step on a model whose noise names its own variable is a ValueError, as the kernel's build refuses it.
 
-Nothing here writes a file or needs a card. The shipped typed model is registered from its file and taken out again.
+Nothing here writes a file or needs a card. The suites' hair bundle is registered from its file and taken out again.
 """
 import dataclasses
 import math
@@ -31,16 +31,16 @@ from core.Helpers import file_manager
 from core.Models import stepping
 from core.rng import seeded
 from core.SBI import clock
-from tests._kernels import _TYPED, _params, shipped_models
+from tests._kernels import _TYPED, _params, typed_models
 
 _CPU = torch.device("cpu")
 
 
 @pytest.fixture(scope="module")
 def specs():
-    """The shipped typed model, registered from its file as the window and the command line register it, and the
+    """The suites' hair bundle, registered from its file as the window and the command line register it, and the
     printer's synthetic model. The models this registered are taken out again when the module ends."""
-    with shipped_models() as found:
+    with typed_models() as found:
         yield found
 
 
@@ -100,8 +100,8 @@ def _cell_drive(forcing: dict, rescale: dict, times: torch.Tensor) -> torch.Tens
     return (forcing["amp"] * torch.sin(angle) + forcing["offset"]) / rescale["f_scale"]
 
 
-def test_a_float64_path_is_finite_on_the_shipped_cells(specs):
-    """Each shipped cell of the typed 3D model, one row each, at the cell's parameters and from its starts, over the
+def test_a_float64_path_is_finite_on_the_hair_bundles_cells(specs):
+    """Each cell file of the typed 3D model, one row each, at the cell's parameters and from its starts, over the
     settling the window's boxes give (4,000 steps of 0.025) and then 200 frames of 1 ms at the cell's time scale, its
     tone at the entry point where it has one, in double precision on the corrected step the model takes: every fine
     point is finite and every variable moves, settled and recorded alike."""

@@ -9,7 +9,7 @@ follows white space and ``#`` on a setting line is a remark, never read:
     The temperature box at the larger network.
 
     # Model and options
-    experiment = development       # Experiment for training
+    experiment = two-tones         # Experiment for training
     sets = generic=spectrum,peak   # Statistic sets
 
     # Prior

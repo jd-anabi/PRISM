@@ -1311,9 +1311,10 @@ def test_a_version_3_drift_with_a_drive_is_compiled_as_written_before_it_migrate
 
 
 def test_reading_a_model_file_rewrites_nothing_on_disk(tmp_path):
-    """Reading a model file never writes it: loading a copy of the typed hair-bundle model, shipped with PRISM in
-    version 4, which every start reads, and the two small test models' version-1 files, and compiling each leave its bytes and its modification time as they were, and so do those of a version-3
-    file with a drive. An older file becomes version 5 only when it is saved."""
+    """Reading a model file never writes it: loading a copy of the typed hair-bundle model, of
+    version 4, as an earlier PRISM wrote it, and the two small test models' version-1 files, and compiling each leave
+    its bytes and its modification time as they were, and so do those of a version-3 file with a drive. An older file
+    becomes version 5 only when it is saved."""
     import json
     import shutil
     files = []
@@ -2389,9 +2390,9 @@ def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
     doc = model_store.load_user_model(_TYPED_MODEL_FILE)
     spec = SimpleNamespace(compiled=model_store.compile_model(doc))
     units = file_manager.parse_units_file(_TYPED_MODEL_FILE.parent / "units.txt")
-    shipped = _TYPED_MODEL_FILE.parent / "bounds"
+    its_bounds = _TYPED_MODEL_FILE.parent / "bounds"
     path = tmp_path / "typed.txt"
-    text = (shipped / "master_tier1.txt").read_text(encoding="utf-8")
+    text = (its_bounds / "master_tier1.txt").read_text(encoding="utf-8")
 
     def told(change=None, units=units, **given) -> str:
         held = text
@@ -2417,7 +2418,7 @@ def test_bounds_trouble_names_what_is_missing(own_models, tmp_path):
         return False
 
     for name in ("master.txt", "master_spont.txt", "master_tier1.txt"):
-        assert model_store.bounds_trouble(doc, shipped / name, units) == "", name
+        assert model_store.bounds_trouble(doc, its_bounds / name, units) == "", name
     assert told() == "" and not fails()
     assert told(("T in", "y_scale in")) == "" and not fails(), "a scale a run accepts"
     assert told(("T in (280,", "T in (0,")) == "" and not fails(), "a temperature from 0 is drawn as any number"

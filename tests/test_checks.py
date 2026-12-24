@@ -868,7 +868,7 @@ def test_a_design_no_file_gives_is_made_from_the_posteriors_experiment(tmp_path,
     from core import config
     from core.SBI import check_sets, set_checks, set_inference
     from tests._fixtures import TYPED_MODEL, recording_dispatch
-    shipped = config.experiments_folder(TYPED_MODEL) / "bench.json"
+    one_variable = config.experiments_folder(TYPED_MODEL) / "bench.json"
     with _checks_of_two_variables(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, posterior):
         folder = tmp_path / TYPED_MODEL / "experiments"     # an experiment is read from its own model's folder alone
         folder.mkdir(parents=True)
@@ -877,7 +877,7 @@ def test_a_design_no_file_gives_is_made_from_the_posteriors_experiment(tmp_path,
         seen, infer = recording_dispatch(monkeypatch), screen.infer_panel
         for held in ("nothing", "one variable", "no experiment"):
             if held == "one variable":
-                shutil.copyfile(shipped, folder / "bench.json")
+                shutil.copyfile(one_variable, folder / "bench.json")
             elif held == "no experiment":
                 (folder / "bench.json").write_text("{ not an experiment", encoding="utf-8")
             page.read_facts()
@@ -1142,12 +1142,12 @@ def test_with_no_posterior_in_use_the_designs_are_those_of_the_experiment_in_ste
     from core import config, experiments
     from core.SBI import check_sets
     from tests._fixtures import TYPED_MODEL
-    shipped = config.experiments_folder(TYPED_MODEL)
+    suites = config.experiments_folder(TYPED_MODEL)
     with _checks_of_a_set_posterior(tmp_path, monkeypatch) as (screen, page, _cfg, _prior, _posterior):
         folder = tmp_path / TYPED_MODEL / "experiments"
         folder.mkdir(parents=True)
         for name in ("development", *check_sets.NAMES):
-            (folder / f"{name}.json").write_text((shipped / f"{name}.json").read_text(encoding="utf-8"),
+            (folder / f"{name}.json").write_text((suites / f"{name}.json").read_text(encoding="utf-8"),
                                                  encoding="utf-8")
         development = experiments.read_experiment(folder / "development.json")
         fewer = replace(development, family=replace(development.family, spontaneous=(1, 3)))

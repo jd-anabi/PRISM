@@ -3,8 +3,8 @@ loaded with ctypes and run on every core.
 
 THE ARITHMETIC. The printed model compiled for the processor follows the plain stepping's evaluation of the forms the
 kernel computes (core/Models/stepping.py), on the processor's float32 tensors, within a float32 tolerance, at the
-points of the printer's check on the card, for every shipped typed model and the synthetic model: each operation
-rounds once, but the maths library is the processor's C library, not torch's.
+points of the printer's check on the card, for the suites' hair bundle, their small models and the synthetic model: each
+operation rounds once, but the maths library is the processor's C library, not torch's.
 
 THE RANDOM NUMBERS. The copy gives Random123's published answers, with no card, and draws the card's Philox words; a
 step's fifth variable and a frame's fifth channel draw from the counter's second block; under one key the measurement
@@ -56,7 +56,7 @@ _PROCESSOR = torch.device("cpu")
 
 @pytest.fixture(scope="module")
 def specs(tmp_path_factory):
-    """The shipped typed model, registered from its file as the window and the command line register it, the small
+    """The suites' hair bundle, registered from its file as the window and the command line register it, the small
     test models written under a folder of the module's own, and the printer's synthetic model. The models this
     registered are taken out again when the module ends."""
     with kernel_models(tmp_path_factory.mktemp("small")) as found:
@@ -109,13 +109,13 @@ def _evaluate(compiled, channels, states, params, drives) -> dict:
 
 @pytest.mark.parametrize("name", POINTWISE)
 def test_printed_expressions_match_the_closures_on_the_processor(specs, name):
-    """Compiled for the processor, every intermediate, drift, noise strength, noise amplitude and channel of each
-    shipped typed model and of the synthetic model, at the printer's check's points (the first at plus and minus zero
-    and at the smallest numbers either side), follows the reference, the plain stepping's evaluation of the forms the
-    kernel computes, on the processor's float32 tensors (its columns contiguous, where torch takes a power as the card
-    does): not a number, and infinite with its sign, where the reference is, and otherwise within 1e-5 of the value and
-    1e-6 of its column's largest. Each operation rounds once, no product fused into a sum, but the maths library is the
-    processor's C library, not the one torch's kernels call."""
+    """Compiled for the processor, every intermediate, drift, noise strength, noise amplitude and channel of the
+    hair bundle, of each small model and of the synthetic model, at the printer's check's points (the first at plus and
+    minus zero and at the smallest numbers either side), follows the reference, the plain stepping's evaluation of the
+    forms the kernel computes, on the processor's float32 tensors (its columns contiguous, where torch takes a power as
+    the card does): not a number, and infinite with its sign, where the reference is, and otherwise within 1e-5 of the
+    value and 1e-6 of its column's largest. Each operation rounds once, no product fused into a sum, but the maths
+    library is the processor's C library, not the one torch's kernels call."""
     spec = specs[name]
     channels = _channels(spec)
     states, params, drives = _points(spec, 4096, seed=2, device=_PROCESSOR)

@@ -361,8 +361,8 @@ class SimConfig:
     @property
     def assumed_params(self) -> tuple[str, ...]:
         """The inferred parameters reported as ASSUMED INPUTS, by key (never by plotting label): the
-        temperatures the box declares in place of a scale the model works out from them, ``("T",)`` on
-        the hair bundle's box of the temperature, ``()`` on a box that declares none. Read off the box and
+        temperatures the box declares in place of a scale the model works out from them, ``("T",)`` on a
+        box that ranges ``T`` in place of a force scale, ``()`` on a box that declares none. Read off the box and
         the model's entry points through core/SBI/derived.py, which owns the rule.
 
         Such a temperature enters the simulation only through the derived scale, so it is reported as

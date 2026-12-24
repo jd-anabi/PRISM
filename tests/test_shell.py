@@ -4031,7 +4031,7 @@ def test_every_place_but_home_stands_the_same_margin_from_the_rail_and_the_windo
 
 
 def test_no_line_of_a_step_that_wraps_is_drawn_shorter_than_its_words():
-    """On the page of each step, on an empty session and with a configuration made from the shipped Nadrowski bounds,
+    """On the page of each step, on an empty session and with a configuration made from the hair bundle's bounds,
     no line that wraps is drawn shorter than its words take at its width."""
     from PySide6.QtWidgets import QLabel
     from core import config

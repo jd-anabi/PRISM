@@ -15,7 +15,7 @@ WHAT THESE LOCK DOWN.
       recordings takes a frame interval typed to six digits, a model never driven has no drive among the parts of its
       input, and a step coarse for the model is said.
 
-The models are typed here, small, and saved in a folder of each test's own; the hair bundle's is the one shipped.
+The models are typed here, small, and saved in a folder of each test's own; the hair bundle's is the suites' own.
 """
 import json
 import math
@@ -101,7 +101,7 @@ def _experiment(name: str, frame_interval: float, *, first: str = "x"):
 
 @pytest.fixture(scope="module")
 def hair():
-    """Every model of one's own registered from its file, the shipped hair bundle among them, for the module."""
+    """Every model of one's own registered from its file, the suites' hair bundle among them, for the module."""
     with models_of_your_own():
         yield registry.get(TYPED_MODEL)
 

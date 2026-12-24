@@ -9,8 +9,8 @@ two spontaneous recordings; ``bench``, the experiment's own recordings, its usua
 its ranges draw. Each is read (``read_design``) from the file named for it in the model's folder of experiments
 (``bench.json``), or from the one file named after it (``bench-*.json``, its twins), when that file holds the set's
 recordings, of the posterior's variables over the posterior's ranges at its frame interval; else it is made. So a
-posterior of the hair bundle trained for the experiment its files were written for is checked on those files, one of x
-alone on ``bench.json`` and one of x and p on its twin ``bench-two.json``, and one trained for any other is checked at
+posterior trained for the experiment such files were written for is checked on those files, one of x alone on
+``bench.json`` and one of x and p on its twin ``bench-two.json``, and one trained for any other is checked at
 its own recordings and never on them. A design whose recordings are those of an earlier one, under the same drives
 (``check_sets.equal``), as a usual set of two spontaneous recordings is, is not checked again: its entry names the
 earlier (``same_as``), holds what was read there, and passes with it. A posterior whose largest set holds no driven

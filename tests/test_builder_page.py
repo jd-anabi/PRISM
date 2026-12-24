@@ -515,7 +515,7 @@ def test_a_model_comes_back_from_its_files_as_it_was_typed(page, models):
 
 
 def test_a_file_an_earlier_prism_wrote_is_left_as_it_is_until_a_save(page, models):
-    """Opening the shipped model, whose file is of an earlier version, writes nothing; saved, it is of today's, and gives
+    """Opening the hair bundle, whose file is of an earlier version, writes nothing; saved, it is of today's, and gives
     every scale a range and a unit."""
     folder = _owners(models)
     file = folder / f"{HAIR}.json"

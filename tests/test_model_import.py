@@ -26,14 +26,14 @@ from tests._fixtures import (TYPED_MODEL, _prior_artifact, build_set_fit_record,
 
 #: The hair bundle's folder, among the inputs every suite reads: read, never written.
 _BUNDLE = config.model_folder(TYPED_MODEL)
-#: The files it ships with, by name: PRISM saves plans and experiments in that folder as it is used, a bench experiment at
-#: every inference on recordings, and none of those is a test's to count.
-_SHIPPED = (f"{TYPED_MODEL}.json", "units.txt",
-            *(f"bounds/{name}.txt" for name in ("master", "master_spont", "master_tier1")),
-            *(f"cells/{name}.txt" for name in ("master_entrained", "master_spont", "master_spont_tier1", "master_weak")),
-            *(f"experiments/{name}.json" for name in (
-                "acceptance", "bench", "bench-two", "development", "development-two", "largest", "largest-two",
-                "spontaneous-pair", "spontaneous-pair-two")))
+#: Its eighteen files, by name: a folder in use gains plans, experiments and a bench experiment at every inference on
+#: recordings, and none of those is a test's to count.
+_FILES = (f"{TYPED_MODEL}.json", "units.txt",
+          *(f"bounds/{name}.txt" for name in ("master", "master_spont", "master_tier1")),
+          *(f"cells/{name}.txt" for name in ("master_entrained", "master_spont", "master_spont_tier1", "master_weak")),
+          *(f"experiments/{name}.json" for name in (
+              "acceptance", "bench", "bench-two", "development", "development-two", "largest", "largest-two",
+              "spontaneous-pair", "spontaneous-pair-two")))
 
 
 @pytest.fixture
@@ -45,7 +45,7 @@ def own_models(tmp_path, monkeypatch):
 
 @pytest.fixture
 def bundle(tmp_path):
-    """A copy of the hair bundle's shipped folder, under another name."""
+    """A copy of the hair bundle's folder, under another name."""
     return _copy_of_the_bundle(tmp_path / "Copy of the bundle")
 
 
@@ -59,8 +59,8 @@ def small(tmp_path):
 
 
 def _copy_of_the_bundle(folder) -> Path:
-    """The files the hair bundle ships with, and no other of its folder's, copied into ``folder``."""
-    for relative in _SHIPPED:
+    """The hair bundle's eighteen files, and no other of its folder's, copied into ``folder``."""
+    for relative in _FILES:
         _put(folder, relative, (_BUNDLE / relative).read_bytes())
     return Path(folder)
 
@@ -111,15 +111,15 @@ def _held_open(path):
         _winapi.CloseHandle(handle)
 
 
-def test_what_is_saved_in_the_shipped_folder_later_is_no_part_of_the_copy(tmp_path, monkeypatch):
-    """The tests' copy of the hair bundle holds the 18 files it ships with, whatever else its folder holds by then: a plan
+def test_what_is_saved_in_the_folder_later_is_no_part_of_the_copy(tmp_path, monkeypatch):
+    """The tests' copy of the hair bundle holds its 18 files, whatever else its folder holds by then: a plan
     saved from the window and a bench experiment an inference wrote are left where they are."""
     lived_in = _copy_of_the_bundle(tmp_path / "lived in")
     _put(lived_in, "plans/retrain.txt", "# Training\n")
     _put(lived_in, "experiments/bench/monday.json", _experiment(TYPED_MODEL, "x"))
     monkeypatch.setattr(sys.modules[__name__], "_BUNDLE", lived_in)
     held = _held(_copy_of_the_bundle(tmp_path / "a copy"))
-    assert len(_SHIPPED) == 18 and sorted(name for name, data in held.items() if data is not None) == sorted(_SHIPPED)
+    assert len(_FILES) == 18 and sorted(name for name, data in held.items() if data is not None) == sorted(_FILES)
 
 
 # ── what comes in ────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -155,7 +155,7 @@ def test_an_import_names_what_it_leaves_out(bundle, own_models):
     one of another model, one that records a variable the model has not and one that drives what it has not; bounds
     without the parameter ``beta``; a cell without it; a plan with a setting there is none of; a name in both formats,
     both files; a file of no kind PRISM keeps, wherever it stands, and a folder of none, by its own name alone."""
-    shipped = _held(bundle)
+    whole = _held(bundle)
     beta = [line for line in (bundle / "bounds/master.txt").read_text(encoding="utf-8").splitlines()
             if not line.startswith("beta")]
     _put(bundle, "bounds/no_beta.txt", "\n".join(beta))
@@ -190,7 +190,7 @@ def test_an_import_names_what_it_leaves_out(bundle, own_models):
     assert all(why.strip().endswith(".") and "\n" not in why for why in left.values()), left
 
     place = model_import.import_folder(found)
-    assert _held(place) == shipped, "a file named as left out came in, or one of the rest did not"
+    assert _held(place) == whole, "a file named as left out came in, or one of the rest did not"
 
 
 def test_what_the_windows_lists_show_comes_in(small, own_models):

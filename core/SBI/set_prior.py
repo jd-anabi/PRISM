@@ -191,8 +191,8 @@ def _own_order(cfg, spec) -> list:
 
 
 def _refuse_units_with_no_force(cfg) -> None:
-    """Refuse, under the units, a box that declares a temperature in place of a scale the model works out from it, the
-    hair bundle's force scale say, when its units cannot give that scale: Boltzmann's constant needs a force and a
+    """Refuse, under the units, a box that declares a temperature in place of a scale the model works out from it, a
+    force scale say, when its units cannot give that scale: Boltzmann's constant needs a force and a
     length."""
     lost = derived.without_a_unit(cfg.rescale_idx, cfg.entry_points, registry.get(cfg.model).compiled.constants,
                                   cfg.units_dict)

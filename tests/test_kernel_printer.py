@@ -7,18 +7,18 @@ single precision is refused under the model (under the experiment in a recorded 
 reaches the printed text.
 
 On the card, the printed text compiled by NVIDIA's runtime compiler, its arithmetic the plain stepping's
-(core/Models/stepping.py): every intermediate, drift, noise strength, noise amplitude and channel of the shipped typed
-model, of each small test model, and of a synthetic model that uses every function and every power of the grammar, evaluated at random points of
-its box (the first at plus and minus zero and at the smallest numbers either side) against the reference, the
-stepping's evaluation of the forms the kernel computes (each number intermediate written into its readers, a noise
-strength that is a number doubled in double). Equal to the bit when compiled without contraction into fused
-multiply-adds, within float32's tolerance with it. The model's own closures, which read an intermediate as its own
-value, agree wherever writing a number in changes no rounding, as in every shipped model; the synthetic model holds a
-place where they part, a number intermediate that joins a run of numbers once written in. Besides: no double precision
-in a model's code but the three instructions inside NVIDIA's own sin, cos and tan; a compile error carrying the
-compiler's log; a library the binding cannot load, the compiler or the driver, raised as the binding's own error,
-which needs no card; and each kind of argument reaching a kernel as given, from a thread that has run nothing on the
-card as from any other.
+(core/Models/stepping.py): every intermediate, drift, noise strength, noise amplitude and channel of the suites'
+hair bundle, of each small test model, and of a synthetic model that uses every function and every power of the grammar,
+evaluated at random points of its box (the first at plus and minus zero and at the smallest numbers either side) against
+the reference, the stepping's evaluation of the forms the kernel computes (each number intermediate written into its
+readers, a noise strength that is a number doubled in double). Equal to the bit when compiled without contraction into
+fused multiply-adds, within float32's tolerance with it. The model's own closures, which read an intermediate as its own
+value, agree wherever writing a number in changes no rounding, as in the hair bundle and the small models; the synthetic
+model holds a place where they part, a number intermediate that joins a run of numbers once written in. Besides: no
+double precision in a model's code but the three instructions inside NVIDIA's own sin, cos and tan; a compile error
+carrying the compiler's log; a library the binding cannot load, the compiler or the driver, raised as the binding's own
+error, which needs no card; and each kind of argument reaching a kernel as given, from a thread that has run nothing on
+the card as from any other.
 """
 import math
 import re
@@ -38,7 +38,7 @@ from tests._kernels import (POINTWISE, TYPED_AND_SMALL, _CARD, _OUTPUTS, _argume
 
 @pytest.fixture(scope="module")
 def specs(tmp_path_factory):
-    """The shipped typed model, registered from its file as the window and the command line register it, the small
+    """The suites' hair bundle, registered from its file as the window and the command line register it, the small
     test models written under a folder of the module's own, and the synthetic model. The models this registered are
     taken out again when the module ends."""
     with kernel_models(tmp_path_factory.mktemp("small")) as found:

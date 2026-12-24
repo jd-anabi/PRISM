@@ -340,7 +340,7 @@ line ends.
   folders of ended processes, its memory budget with a packed drive counted, the guard and what it
   would misread, and Zig's failures, each a `CompileError`, a compile past its time stopped at once.
   The three share `tests/_kernels.py`, beside `tests/_fixtures.py`: the typed 3D model
-  registered from its file and taken out again (`shipped_models`), with the two small test models
+  registered from its file and taken out again (`typed_models`), with the two small test models
   of `tests/_fixtures.py` written under a temporary folder and registered beside it
   (`kernel_models`), the synthetic model, the
   points the printed expressions are checked at and the reference they are checked against, the

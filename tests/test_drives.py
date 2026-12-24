@@ -199,8 +199,8 @@ def test_a_condition_becomes_its_components():
     sign as a float, -1 for a decaying exponential and 1 for every other kind. The acceptance experiment's one
     condition, tone, is one sine on F of 2e-12 N at 31.64 Hz, its phase and its offset 0, which in the cell's units is
     the entrained cell's drive."""
-    shipped = experiments.read_experiment(config.experiments_folder(_TYPED) / "acceptance.json")
-    (tone,) = shipped.conditions
+    acceptance = experiments.read_experiment(config.experiments_folder(_TYPED) / "acceptance.json")
+    (tone,) = acceptance.conditions
     (component,) = drives.condition_components(tone)
     assert tone.name == "tone"
     assert component == drives.Component("F", "sin", {"amp": 2e-12, "freq": 31.64, "phase": 0.0, "offset": 0.0}, 1.0)

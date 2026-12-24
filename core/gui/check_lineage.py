@@ -87,7 +87,7 @@ class ChecksSummary:
     design reads); whether one is still ``open``; whether anything ``can_check`` yet (a prior or a posterior is in
     use); the ``second_line``, the first of what failed, what waits for step 3 and what is not run yet ("" for none);
     the ``headline`` and the ``sentence`` under it; ``cannot_pass``, how many no run can pass for the posterior in use
-    (none of a set posterior's designs); and ``count_words``, the count the rail says, "2 of 3 designs passed"."""
+    (none of a set posterior's designs); and ``count_words``, the count the rail says, "2 of 3 sets passed"."""
     passed: int
     of: int
     failed: bool

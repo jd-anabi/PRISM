@@ -26,9 +26,9 @@ FROM A FILE, OR MADE. ``read`` gives the set of one of the three names for an ex
 model's folder of experiments, or else the one file named after it (``bench-*.json``, its twin), when it stands for the
 made set: the same recordings (``equal``), of the same variables, recorded alike and with the same measurement noise,
 over the same ranges, at the same frame interval. Its words and its text are then the file's, so a record's text is
-what was simulated. Otherwise the made set. So the recordings of a set are always the made set's; the files written by
-hand for the hair bundle, which hold them, are read as they always were for a posterior trained for the experiment they
-were written for; and a posterior is never checked on another's. Where the set is made though files of its name are
+what was simulated. Otherwise the made set. So the recordings of a set are always the made set's; files a person wrote
+for a model, which hold them, are read for a posterior trained for the experiment they were written for; and a
+posterior is never checked on another's. Where the set is made though files of its name are
 there, one line of the log names each with why it was passed over, in a warning when one of them cannot be read or two
 twins could each stand for the set.
 

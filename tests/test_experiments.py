@@ -25,7 +25,7 @@ from core.refusals import Refusal
 
 REPO = Path(__file__).resolve().parents[1]
 
-#: The shipped acceptance experiment, as its file's values say it.
+#: The hair bundle's acceptance experiment, as its file's values say it.
 ACCEPTANCE = Experiment(
     name="acceptance",
     model="HAIRBUNDLEGATINGSPRING3D",
@@ -101,9 +101,9 @@ def _places(refusal) -> list:
 
 
 def test_the_acceptance_experiment_reads_and_writes_itself_back():
-    """The shipped experiment reads as its values, and is its writer's own text: canonical JSON, two-space indent, the
-    keys in the format's order, one line end at the end. Git on Windows may check a text file out with every line end
-    a CRLF, so the file is its writer's text with LF line ends, or with every one a CRLF."""
+    """The acceptance experiment reads as its values, and is its writer's own text: canonical JSON, two-space indent,
+    the keys in the format's order, one line end at the end. Git on Windows may check a text file out with every line
+    end a CRLF, so the file is its writer's text with LF line ends, or with every one a CRLF."""
     from core import config
     path = config.experiments_folder("HairBundleGatingSpring3D") / "acceptance.json"
     experiment = read_experiment(path)
@@ -438,18 +438,18 @@ def test_the_default_experiment_is_spontaneous_and_round_trips(tmp_path):
     assert default_experiment("HairBundleGatingSpring3D", "y").channels == (Channel("y", "y", "x_scale", 0.0, 0.0),)
 
 
-def test_the_shipped_experiment_lives_in_its_model_s_folder(tmp_path):
+def test_the_acceptance_experiment_lives_in_its_model_s_folder(tmp_path):
     """The acceptance experiment stands in the typed 3D model's own folder of experiments and reads there. A copy in
     another model's folder of experiments is refused, naming the model: a file stands in its own model's folder. A file
     that stands in no folder of experiments is not judged by its folder."""
     from core import config
-    shipped = config.experiments_folder("HairBundleGatingSpring3D") / "acceptance.json"
-    assert shipped.is_file()
-    assert read_experiment(shipped).model == "HAIRBUNDLEGATINGSPRING3D"
+    its_file = config.experiments_folder("HairBundleGatingSpring3D") / "acceptance.json"
+    assert its_file.is_file()
+    assert read_experiment(its_file).model == "HAIRBUNDLEGATINGSPRING3D"
     for folder, refused in (("shm", True), ("HairBundleGatingSpring3D", False)):
         copy = tmp_path / folder / "experiments" / "acceptance.json"
         copy.parent.mkdir(parents=True)
-        shutil.copyfile(shipped, copy)
+        shutil.copyfile(its_file, copy)
         if refused:
             with pytest.raises(ExperimentRefusal) as refusal:
                 read_experiment(copy)
@@ -457,18 +457,18 @@ def test_the_shipped_experiment_lives_in_its_model_s_folder(tmp_path):
         else:
             assert read_experiment(copy) == ACCEPTANCE
     loose = tmp_path / "acceptance.json"
-    shutil.copyfile(shipped, loose)
+    shutil.copyfile(its_file, loose)
     assert read_experiment(loose) == ACCEPTANCE
 
 
-def test_the_four_shipped_experiments_load_with_their_counts():
-    """Beside the acceptance experiment, the typed 3D model's folder ships four: the development experiment, the
-    acceptance experiment with its family's recordings 1 to 10 s long; and three designs of that family, each an
-    experiment whose recordings are the design and whose family is the development family, so that the reader checks
-    the design is one of its family's: two spontaneous recordings; the acceptance experiment's four; and the largest,
-    32 recordings, 8 spontaneous and 24 driven, two at each of 12 tones of 2 pN on F, their frequencies log-spaced from
-    2.26 to 226 Hz to four significant figures. Every recording is 10 s long, and each file is its writer's text, with
-    LF line ends or with every one a CRLF."""
+def test_the_hair_bundles_four_experiments_of_one_variable_load_with_their_counts():
+    """Beside the acceptance experiment, the typed 3D model's folder holds four of one variable: the development
+    experiment, the acceptance experiment with its family's recordings 1 to 10 s long; and three designs of that family,
+    each an experiment whose recordings are the design and whose family is the development family, so that the reader
+    checks the design is one of its family's: two spontaneous recordings; the acceptance experiment's four; and the
+    largest, 32 recordings, 8 spontaneous and 24 driven, two at each of 12 tones of 2 pN on F, their frequencies
+    log-spaced from 2.26 to 226 Hz to four significant figures. Every recording is 10 s long, and each file is its
+    writer's text, with LF line ends or with every one a CRLF."""
     from core import config
     folder = config.experiments_folder("HairBundleGatingSpring3D")
     names = ("development", "spontaneous-pair", "bench", "largest")
@@ -500,7 +500,7 @@ def test_the_four_shipped_experiments_load_with_their_counts():
 
 
 def test_the_development_experiment_of_two_variables_is_developments_with_p_kept_half_the_time():
-    """The shipped development experiment of two variables, read through the reader: the development experiment's
+    """The hair bundle's development experiment of two variables, read through the reader: the development experiment's
     channel, the position, and beside it the open probability ``p``, its expression ``p``, at a scale of 1 and an offset
     of 0, with a measurement noise of 0.05; its family keeps the position in every design and ``p`` in half of them,
     and is otherwise development's, as are its conditions, its recordings and its frame interval; so it draws both
@@ -639,8 +639,8 @@ def test_a_subset_naming_no_channel_or_one_twice_or_none_is_refused():
 def test_the_subsets_drawn_hold_every_channel_kept_at_1():
     """The subsets a family's chances can draw: each holds every channel kept at 1, with one of the sets of those kept
     below it; the whole set first, then fewer variables, ties in the channels' order, each subset in the channels'
-    order. The shipped development experiment draws its position alone; one that keeps the open probability half the
-    time draws both and the position alone, and never the open probability alone."""
+    order. The hair bundle's development experiment draws its position alone; one that keeps the open probability half
+    the time draws both and the position alone, and never the open probability alone."""
     assert experiments.drawn_subsets(_development()) == (("x",),)
     assert experiments.drawn_subsets(_recording(("x", "p"), {"x": 1.0, "p": 0.5})) == (("x", "p"), ("x",))
     assert experiments.drawn_subsets(_recording(("x", "p", "q"), {"x": 1.0, "p": 0.5, "q": 0.25})) == (

@@ -270,7 +270,7 @@ class PassRuleReading:
 
     @property
     def words(self) -> str:
-        """The saved view's column: "Passed at 3 of 3 designs", and that no bar on its narrowing was measured, or none
+        """The saved view's column: "Passed at 3 of 3 sets", and that no bar on its narrowing was measured, or none
         on its recordings, where none was; "Not checked", or that it was read only at recordings its designs do not hold
         now, or that its own experiment could not be read; or for a narrowed posterior whether it passed at its round's
         design."""

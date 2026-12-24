@@ -139,7 +139,7 @@ class SubsetLines(QWidget):
 
 class DesignPage(QWidget):
     """The result page of a design, in the place of the Checks step's page: ``title``, ``lead``, ``again`` (its
-    button, "Run again at this design", carrying the design's key in ``pressed``), ``subsets``, a line for each set of
+    button, "Run again at this set", carrying the design's key in ``pressed``), ``subsets``, a line for each set of
     variables the design was decided for, and a section for each of its checks, ``calibration``, ``floor`` and
     ``predictive``, each a result region. ``key`` is the design shown."""
 
