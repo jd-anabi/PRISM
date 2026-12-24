@@ -1,6 +1,6 @@
 # Architecture
 
-Checked against commit b855c285.
+Checked against commit 752323ee.
 
 This page is for whoever maintains the code: how `core/` is laid out, how a run flows through it,
 and why the load-bearing parts are built the way they are. Code is cited by module and function name.
@@ -497,6 +497,11 @@ when it holds nothing but a docstring.
   config block.
 - `provenance.py`: who made a record and from what: git, package versions, input files and their
   hashes.
+- `copies.py`: the copies a record keeps of the files it was made from (`keep`, each under the name
+  `names_for` gives it), which of them are changed or gone since (`changed`), and what they are for: whether
+  the model of a prior or a posterior is another one now (`another_model`), the refusal of one whose model
+  is, as it is loaded (`refuse_another_model`) and as a run is handed it (`refuse_in_use`)
+  ([The artifact store](#the-artifact-store)).
 - `earlier.py`: records made by an earlier PRISM: the one sentence every refusal of one ends in
   (`EARLIER_PRISM`, given by `refused_as_earlier` under the field that names the record), and the
   test that tells one by its marks (`is_earlier`), never by a model's name: a prior whose body's
@@ -511,7 +516,8 @@ when it holds nothing but a docstring.
   (`render_lineage`).
 - `used.py`: what used a model: the priors, the posteriors and the kept trainings whose record names
   it, the newest first (`Use`, `records_of_model`, and `records_by_model` for every model at once). A
-  record an earlier PRISM made is no use. Your own
+  record an earlier PRISM made is no use, and one made with other equations or units than the model has now
+  is told apart, since it cannot be used with it (`Use.otherwise`). Your own
   models counts by it, and the page a model is typed on opens a used model closed by it. And what used
   an experiment (`records_of_experiment`), which the page an experiment is typed on opens it closed by:
   the posteriors whose own copy of their experiment is the one asked about, an average asked through its
@@ -553,7 +559,9 @@ when it holds nothing but a docstring.
   page a part shows in its place when it could not be built.
 - `screens/home_screen.py`: Home: the next step with its one main button (which may be "Continue
   with these" or a reopening's offer), where each step of parameter inference stands, what each part
-  is for, the newest records and the latest runs.
+  is for, the newest records and the latest runs; and, while PRISM holds no model, the two ways to one
+  (`widgets/ways_in.py`), what stands among the models that it cannot read, and the way to a first
+  result.
 - `screens/inference_screen.py`: Parameter inference: six steps over one shared `SbiSession`, each a
   page of its own, and the step gates (`refresh_gates`). It owns what the six pages share: the one way
   a record comes into use (`take_prior`, `take_posterior`, `take_observation`; `new_draft` replaces
@@ -564,7 +572,8 @@ when it holds nothing but a docstring.
 - `screens/models_screen.py`: Your own models: the list of the models typed or imported, each with what
   it holds and what used it, its import and its delete, over the page a model is typed on and the page
   an experiment is typed on, one page of the three at a time. It asks before another model or
-  experiment takes a page where something was typed and not saved (each page's `unsaved`).
+  experiment takes a page where something was typed and not saved (each page's `unsaved`), and says what
+  is not saved to the window as it closes (`unsaved`).
 - `screens/typed_page.py`: what those two pages share (`TypedPage`): each holds what is typed as a
   draft, hands a copy of it to a thread of its own a moment after the last key, drops a reading that was
   overtaken, and shows what the reading found, each error under its row and in the list before the save;
@@ -628,7 +637,7 @@ when it holds nothing but a docstring.
   importing the set path only as such a run starts. For a model step 1 holds that is not among the
   models listed, it says so and trains and loads nothing.
 - `panels/inference/validate_tab.py`: step 4, Checks (`ValidatePanel`), the checks of a posterior
-  trained on sets of recordings: the pass rule's headline over a block for each of its three designs
+  trained on sets of recordings: the pass rule's headline over a block for each of its three sets
   (side by side while the width holds them, one above another when it does not; a narrowed
   posterior's round design in a block of its own), the table of the checks that inform and the
   tool, a design's result page in the step's place, and the starts of the checks: each press hands
@@ -702,6 +711,10 @@ when it holds nothing but a docstring.
   writes, stamped, as it is written.
 - `chain.py`: the six steps' rules, with no widget: what each holds or waits for, the step in hand,
   and Home's next step, with the sentence that names what was in use last time.
+- `outdated.py`: what a step holds that can no longer be gone on from, because its model is gone, has
+  other units, or has other equations than a prior or a posterior in use was made with (`read`), with the
+  words the rail, Home and "Before you start" say it in. It compares as the refusals of
+  `core/artifacts/copies.py` do, before a press rather than at one.
 - `keys.py`: the window's places and keys as tables, with no widget: the parts in the rail's order,
   the six steps, and the keys that open each.
 - `session.py`: `SbiSession` and `ConfigDraft`, what the six inference steps share, and the statistic
@@ -789,6 +802,8 @@ when it holds nothing but a docstring.
 - `assets/icons/build_prism_icons.py`: generates the five-glyph icon font.
 - `widgets/rail.py`: the rail: PRISM's name, a row for each part, the six steps under their part
   while it is open, and the run's state at its foot.
+- `widgets/ways_in.py`: the two ways to give PRISM a model, as Home and step 1 offer them while it holds
+  none: **Type a model** and **Import a model…**, each with its sentence.
 - `widgets/page.py`: the devices every page is built from: the sentence in the book face, the
   heading, the page with a middle that scrolls, and two columns that become one.
 - `widgets/form.py`: a page's form: its rows (a label, a field, a unit and where the value came from,
@@ -810,6 +825,8 @@ when it holds nothing but a docstring.
   built on it.
 - `widgets/time_axis.py`: a run's time axis, as plain numbers, the widget that paints them and the
   line of words under it.
+- `widgets/member_strips.py`: the strips of an averaged training's run page, one a training and the
+  averaging last, with the line above them that says where the whole run stands.
 - `widgets/choice.py`: the drop-down of the look, as wide as its longest item up to a cap, with its hint
   drawn in the palette's hint colour.
 - `widgets/artifact_picker.py`: the input-file picker (`ArtifactPicker`) and its store twin
@@ -914,6 +931,11 @@ nothing else does (`test_the_public_entries_carry_public_entry_and_nothing_else_
   ([Rules the code keeps](rules-and-traps.md#rules-the-code-keeps) gives the rule). The window builds
   one configuration and runs every stage from it; before the copy, one run's values (a recording's
   probe count, a cell's truth) leaked into the next.
+- Before that, it refuses a prior or a posterior among what it is handed that was made with other equations
+  or units than its model has now, so that a run started from a window that loaded one before the model was
+  saved again spends nothing on it (`core.artifacts.copies.refuse_in_use`). And it names the files of the
+  experiments it is handed among those the run is made from, so that every record the run writes keeps a
+  copy of them (`core.runs._for_run`).
 - It runs the call inside `capture_run()`, which buffers every `core` record and Python warning from
   the moment the outermost entry began; a composition and the stages it calls share one buffer.
   `ArtifactWriter` writes that buffer as the record's `log.txt`.
@@ -982,13 +1004,21 @@ is how the store is built, in `core/artifacts/`.
   conditioning on sets of recordings is the set path's own (`set_records`, `set_inference`).
 - **Writing.** `ArtifactStore.create` refuses a taken name and returns an `ArtifactWriter`. The writer
   creates the directory on entry and hands out payload and figure paths (`payload`, `figure_path`);
-  at the commit it hashes the payloads, writes `log.txt`, then the manifest, last and atomically.
+  at the commit it writes `log.txt`, then a copy of each file the record was made from, hashes them and
+  the payloads, and writes the manifest, last and atomically.
   Any exception removes the directory. A directory with no manifest is
   therefore incomplete by definition, and it is the only record directory a sweep removes. Every
   sweep also clears the loose files inside the kind directories it covers (`remove_loose`); the
   all-kinds sweep alone also clears the legacy `crossval/` directory, which sits beside the kind
   directories at the records root (`legacy_dirs`, `remove_legacy`). Anything written in the last
   five minutes is refused as possibly live (`RECENT_WRITE_SECONDS`).
+- **The copies of its inputs.** Each file a record was made from is written beside its manifest from the
+  very bytes its values were read from, whatever became of the file while the run went on
+  (`core.artifacts.copies.keep`): the model's file, the bounds, the units, the cell file and the run's
+  experiments, each under its own name, or `default-bounds.json` and `default-cell.json` where two share
+  one. The manifest's `inputs` name each as `copy`, beside its path and digest, and count it among the
+  payloads. A copy that cannot be written is named as a gap, `copy` null, and never costs the run. A record
+  without copies, made before they were kept, reads as it always did.
 - **Saving is a rename.** `ArtifactStore.rename` rewrites the manifest's name, then renames the
   directory. A directory rename that Windows refuses is tolerated, because the manifest is what
   resolves.
@@ -1042,6 +1072,11 @@ is how the store is built, in `core/artifacts/`.
     and observation of the earlier design, and a set posterior trained from such a prior. It is listed and
     deleted as any record is, and Records and `artifacts show` say that sentence first, above its
     manifest.
+  - The model, for a prior and a posterior, is held to its equations and units as well as its name: where
+    the record keeps a copy of its model's file, what the two files say is compared, never their bytes
+    (`core.artifacts.copies.refuse_another_model`, over `core.Helpers.model_store.differs`). A model that
+    says something else to a simulation is refused under the record; the same model in other units is
+    refused under `units`. A record with no copy is held to the name alone.
   - `load_prior`: the model, the ND parameter set and its order, the ND box and the log-box mask; then
     the payload's mixture must be the one the manifest fingerprinted.
   - `set_records.load_set_posterior`, a set posterior's: under the posterior, before any file but the
@@ -1062,8 +1097,9 @@ is how the store is built, in `core/artifacts/`.
       width is caught;
     - an observation's box (the configuration block);
     - an observation's record clock (a posterior's is compared, an observation's is not);
-    - a posterior's and an observation's time grid (the configuration block) and units file hash
-      (`inputs`).
+    - a posterior's and an observation's time grid (the configuration block);
+    - an observation's model beyond its name, and its units: what is read with it is the posterior, which is
+      held to both.
 - **The two acceptances.** `Accept(truncated, other_observation)` holds the only escape hatches on
   the load path, and a loaded posterior carries the ones it was loaded under (`accepted`). Each use is
   recorded where the number it produced lives: an inference's `results.accepted` (with its own
@@ -1216,7 +1252,9 @@ stage without freezing, shows its output and stops it.
     later?".
   - The window never closes under a live run (`MainWindow.closeEvent`): the close asks, and "Stop the
     run and close" stops the run, then closes the window and every figure window once the run has
-    stopped; a run that fails instead leaves the window open.
+    stopped; a run that fails instead leaves the window open. What was typed under Your own models and not
+    saved is asked about once that is answered and before the run is asked to stop, so that a close which
+    waits loses nothing unasked (`MainWindow._typing_may_go`); with no run live it is the only question.
   - A failure is a state of the run's page, never a box (`run/retry.py`). After the card ran out of
     memory, an averaged training the Training step starts on sets of recordings is tried again, three
     times in a row at most, after pauses of one, three and ten minutes, each try training nothing again
@@ -1688,7 +1726,7 @@ reaches it through those.
   the card's one preparation refuses as it refuses any failure to build
   (`tests/test_fused_kernel.py::test_a_kernel_whose_ptx_computes_in_double_is_refused_as_it_is_built`,
   `::test_the_double_precision_scan_says_one_line_for_one`);
-  the suites also hold every shipped model's kernel to the scan
+  the suites also hold the kernel of their hair bundle, and of each of their small models, to the scan
   ([The fused simulator](rules-and-traps.md#the-fused-simulator) in Rules and traps).
 - **The name on its recordings.** Every recording a kernel makes names its simulator,
   `fused.SIMULATOR_VERSION`, `"fused/1"`, raised by hand when the simulated law changes, as the
@@ -1724,7 +1762,7 @@ nothing of PRISM), which the hybrid module imports and annotates with
   frame interval in the cell's time unit; and, for driven recordings, the drive at each entry point,
   `(rows, entry points, frames)`, and each recording's tones, `(rows, 2, 2)` float64, a frequency in
   cycles per unit of the frame interval's time and an entry point's index each, NaN where there is
-  none; it is checked when made, a `ValueError` for what does not fit. Three sets ship: `generic`,
+  none; it is checked when made, a `ValueError` for what does not fit. PRISM has three sets: `generic`,
   version 3, 73 numbers computed the same way for any model (`core.SBI.generic_set`: version 2's 47
   off the response alone, `version_2`, then 26 read at the tones of the drive, the group `driven`,
   `driven_numbers`), a spontaneous recording reading the 26 as 0; and `features`, version

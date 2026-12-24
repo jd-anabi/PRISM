@@ -1,13 +1,16 @@
 # Bringing recordings
 
-Checked against commit b855c285.
+Checked against commit 752323ee.
 
 This page is for a lab member who brings a preparation and its recordings to PRISM. It covers the
 files that describe a cell, which bounds file a cell is checked against, what a bench recording must
 be, how to define a model of your own, and the experiment file, which says what is recorded of a
 model of your own and how. Read [Getting started](getting-started.md) first. Every
 flag is described in [The command-line tool](command-line.md), and every control of the window in
-[The window](window.md); the commands below are run from the repository root.
+[The window](window.md); the commands below are run from the repository root. PRISM ships no model. The
+examples here are files of the typed 3D hair-bundle model, so they need its folder imported first
+([The typed 3D hair-bundle model](#the-typed-3d-hair-bundle-model)); for a model of your own, read them as
+the shape of its files.
 
 ## Input files
 
@@ -273,7 +276,7 @@ more: named `intermediates`, `entry_points` through which a drive enters the dri
 **Experiment files**, `Resources/Models/<model>/experiments/<name>.json`, one experiment per file
 (`core.config.experiments_folder`), say what is recorded of a model of your own and under which
 drives. One is typed on a page of the window
-([Typing an experiment](#typing-an-experiment)); nine ship, all in the typed 3D model's folder. The
+([Typing an experiment](#typing-an-experiment)), and an imported model brings its own. The
 command line's [sets](command-line.md#sets) family reads one, and so does the window: step 1 lists them
 and says the family of the one chosen, the Training step trains on it, and the Checks and Inference
 steps read the posterior at sets of recordings made from it
@@ -297,8 +300,8 @@ it where it stood then, in a folder of its kind (`Bounds/<model>/`, `Cells/<mode
 A run plan is a text file of the science settings of the window's six steps, so that a
 training can be set up again, or set up the same way for another cell, in one press. It is an input
 like a bounds or cell file: it lives at `Resources/Models/<model>/plans/<name>.txt`, in the model's
-own folder (`core.config.plans_folder`), it is hand-edited, and it is tracked in git. No plan ships,
-and a model's folder of plans is made when its first plan is saved. A plan saved from the window is
+own folder (`core.config.plans_folder`), and it may be edited by hand. A model's folder of plans is made
+when its first plan is saved. A plan saved from the window is
 named with the letters a to z in either case, digits, `_` and `-`, at most 40 characters; a file
 named by hand is listed and read whatever its name. Only the window reads plans
 (`core.plans` is the reader, with the standard library alone); the command-line tool reads none, and
@@ -365,9 +368,9 @@ holds, and **Fill the forms from this plan** fills every step's form, asking fir
 bounds file chosen in the list (never limits typed by hand), each with a remark naming its label.
 Under each setting a small word says where its value came from (usual, changed from the usual, kept
 from last time, "from plan NAME", or changed from the plan), and each step's "Before you start" says the plan in use and each
-setting that has since departed from it. A run's history records the plan, with the file's hash.
-Commit a plan before a long run: a plan that is saved or edited and not committed makes every record
-the run writes read as made from a changed tree.
+setting that has since departed from it. A run's history records the plan, with the file's hash. A plan
+that names no experiment is checked, and fills step 1, with the experiment the step opens on for the
+model: `development`, or the first of the list where none has that name.
 
 ## Which bounds file a cell is checked against
 
@@ -474,7 +477,8 @@ with four buttons: **Open**, which shows it on the page a model is typed on; **E
 opens the page its experiments are typed on ([Typing an experiment](#typing-an-experiment)); **Open the
 folder**; and **Delete** ([The model's folder, and deleting a
 model](#the-models-folder-and-deleting-a-model)). A model file that did not load is listed with the
-reason and with **Open the folder** alone, so that it can be mended or taken away there. At the top,
+reason and with **Open the folder** alone, so that it can be mended or taken away there; so is a folder
+with no model file in it, or one Windows would not let PRISM look in, with what Windows said. At the top,
 **Type a model** opens a blank page and **Import a model…** asks for a folder ([Importing a
 model](#importing-a-model)).
 
@@ -482,7 +486,8 @@ The part opens on its list at each launch and, within a launch, on the page you 
 your models** asks nothing, and the page keeps what is typed. Where something was typed there and not
 saved, **Type a model** and **Open** ask before they show another model: **Go on with it** leads back to
 the page as it was, and "Leave it and type a new one", or "Leave it and open NAME", lets it go. Closing
-PRISM lets it go without a question.
+PRISM asks too, of a model and of an experiment in one question: **Go on with it**, or **Close without
+saving**.
 
 ### The page a model is typed on
 
@@ -562,7 +567,8 @@ runs with the limit at 40.
 - `cells/<ranges>.json`, the usual values;
 - `units.json`;
 - `experiments/default.json`, for a model that has no experiment: spontaneous recordings of the first
-  variable ([The writer and the default experiment](#the-writer-and-the-default-experiment)). A
+  variable, with no measurement noise
+  ([The writer and the default experiment](#the-writer-and-the-default-experiment)). A
   training needs one, so step 1 can use the model at once; type what you record yourself next, under
   **Experiments** ([Typing an experiment](#typing-an-experiment)). A model with no parameter is saved
   too, and step 1 does not list it: there is nothing in it to infer.
@@ -599,7 +605,9 @@ sentence says what to do instead.
   "Give it in N again, or save the model under another name."
 - **A model that a record was made with stays as it is.** It opens closed, and says so ("Used by the
   training 'night run' and 2 other records, so it stays as it is."): a prior, a posterior or a kept
-  training in Records whose model it is counts, and one an earlier PRISM made does not. Two buttons
+  training in Records whose model it is counts. One an earlier PRISM made does not, nor one made with
+  other equations or in other units than the model has now: that one cannot be used with it whatever is
+  saved ([What a record keeps](getting-started.md#what-a-record-keeps)). Two buttons
   lead on. **Save a copy…** opens every field under another name. **Add ranges…** opens the ranges
   alone, under a new name of their own, and its save writes that one bounds file: no cell, and nothing
   else changes.
@@ -642,7 +650,13 @@ from as it was. An older model file comes in as it is written.
   name is there already, or a folder of that name that holds a file. The page says which, and which
   folder to pick where another one is meant.
 - **The name is the model file's.** To bring a model in under another, change the name in that file and in
-  each of its experiments, and the file's own name with it.
+  each of its experiments, and the file's own name with it. That makes a separate model: a prior or a
+  posterior made with the first is held to the first's name, and is not one of the second's.
+- **A folder kept from before is imported the same way**: the copy of a model you made
+  ([Keeping a copy of your models](getting-started.md#keeping-a-copy-of-your-models)), or the model's
+  folder of an earlier PRISM. A folder put among PRISM's models by hand is read as PRISM starts; put there
+  while PRISM is open, it is listed after the next save, import or deletion, or at the next start, and at
+  once where PRISM held no model.
 - An import that fails part-way leaves nothing behind. It is refused while a run is live.
 
 ### The model's folder, and deleting a model
@@ -706,8 +720,8 @@ version 5, and a model file may also be written by hand, with its bounds, cell a
 in its folder, and then imported, or typed in place and read when PRISM next starts. In a file of this
 version a name given twice in one part is refused, as in the other JSON files. This is the file of the typed
 3D hair-bundle model ([below](#the-typed-3d-hair-bundle-model)) as a save from the page writes it with the
-ranges of `master_tier1.txt` shown, printed here with each short part on one line. The file that ships
-with PRISM is of version 4, and differs in `schema_version` and `rescale` alone:
+ranges of `master_tier1.txt` shown, printed here with each short part on one line. The file earlier
+versions of PRISM shipped is of version 4, and differs in `schema_version` and `rescale` alone:
 
 ```json
 {
@@ -882,8 +896,8 @@ with PRISM is of version 4, and differs in `schema_version` and `rescale` alone:
   before anything is built.
 - **Older files.** A file of version 4 is read as strictly as one of version 5 and holds the same parts,
   but for its scales: `rescale` holds two bare numbers there, `x_scale` in nanometres and `t_scale` in
-  seconds, whatever the model's units file says. So the shipped typed model's file says `t_scale` is
-  0.00373, where its cells say 3.73, in milliseconds. A start or a parameter's number it gives as text
+  seconds, whatever the model's units file says. So the version 4 file of the typed 3D hair-bundle model
+  says `t_scale` is 0.00373, where its cells say 3.73, in milliseconds. A start or a parameter's number it gives as text
   is taken as the number it spells. A file of version 1, 2 or 3 is checked by the
   rules it has always met, so it is
   refused wherever it was, in the same words. Each is then migrated to version 5 in memory, its two
@@ -907,14 +921,18 @@ with PRISM is of version 4, and differs in `schema_version` and `rescale` alone:
 
 ### The typed 3D hair-bundle model
 
-`HAIRBUNDLEGATINGSPRING3D`, whose model is printed above, ships with PRISM. It is the Nadrowski
+`HAIRBUNDLEGATINGSPRING3D`, whose model is printed above, is the example of this guide, and the model the
+trainings and checks of [The science](science.md) were measured on. Earlier versions of PRISM shipped it
+and this one does not: where you kept its folder, `hairbundlegatingspring3d`, bring it in with **Import a
+model…** ([Importing a model](#importing-a-model)). It is the Nadrowski
 model of the hair bundle, once built into PRISM, written as a model of your own, with that model's
 parameter names. Its variables are the bundle `x`, the motor `xa` and the channels' variable `c`; its
 intermediates the channels' energy factor `a`, their open probability `p` and the gating spring's
 extension `x_gs`; its one entry point the force `F`, in newtons, on the force scale `f_scale`; and
 its one constant Boltzmann's, for the force scale the bath temperature implies.
 
-- **Its input files** were copied from the built-in's eight, in `Models/hairbundlegatingspring3d/`:
+- **Its input files** were copied from the built-in's eight, and stand in
+  `Models/hairbundlegatingspring3d/` once it is imported:
   `master.txt`, `master_spont.txt` and `master_tier1.txt` in `bounds/`; `master_entrained.txt`,
   `master_spont.txt`, `master_spont_tier1.txt` and `master_weak.txt` in `cells/`; and `units.txt`,
   `nm ms pN kHz`.
@@ -923,9 +941,9 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
   built-in's. The window's step 2, Prior, lists these bounds files, and the prior a training of it
   draws from is screened on the model's own kernel, each parameter under its own name, whatever order
   the file lists them in. Its folder holds nine inputs more, of its own, its experiments in `experiments/`: the
-  acceptance experiment, the development experiment and three designs of the development family,
-  and the development experiment of two variables with its twins of those three designs
-  ([The shipped experiments](#the-shipped-experiments)).
+  acceptance experiment, the development experiment and three sets of recordings of the development
+  family, and the development experiment of two variables with its twins of those three
+  ([The hair bundle's experiments](#the-hair-bundles-experiments)).
 - **It computes what the built-in Nadrowski model computed.** Until that model was deleted, a suite
   compared the two by name at points drawn across the master box: the drift, the noise, the
   generated steps, the drive at `F` and a short run on the record clock agreed to rounding. Its
@@ -940,11 +958,10 @@ its one constant Boltzmann's, for the force scale the bath temperature implies.
 - **The command line's [sets](command-line.md#sets) family and the window's parameter inference**
   train and infer on it, from its own prior, screened on its own kernel over a bounds file of its own folder
   (`core.SBI.set_prior.build_set_prior`, which the window's Prior step and the command line's
-  [prior](command-line.md#prior) run). It is in every model list,
-  and Your own models lists it like any model of your own: **Open** shows it on the page, where its
-  ranges, its copies and what stays of it follow [the same rules](#what-a-save-leaves-alone), and
-  **Delete** sends its whole folder, its experiments with it, to the Recycle Bin. The files that ship
-  are tracked in git too, which can bring them back.
+  [prior](command-line.md#prior) run). Nothing in PRISM treats it apart from any other model of your own,
+  but for the bar on its narrowing, which was measured on it ([The pass rule](science.md#the-pass-rule)).
+- **PRISM's own test suites run on a copy of it**, in `tests/inputs/`, which is theirs: they never read a
+  model of yours, and a change to yours moves none of them.
 
 ## Typing an experiment
 
@@ -967,11 +984,12 @@ the top returns to where you came from.
 2. **What is recorded**: a row a variable (**Add a variable**). "What it is" is one of the model's
    variables or an expression of them; "Shown in" is the scale that gives it a unit, or no unit; and the
    noise of the instrument is a standard deviation in that unit, best measured on something that does not
-   move.
+   move. The first experiment a model gets says no noise: type yours before a training of any length,
+   since a posterior trained on recordings cleaner than yours reads yours too surely.
 3. **Your usual set of recordings**: what you would record of a typical cell. The first row is how many
    recordings nothing drives, and how long each is. **Add a drive** adds a row: which drive of the model,
-   its frequency, its amplitude, how many recordings and how long each. A model with no drive has no such
-   button.
+   its frequency, its amplitude, how many recordings and how long each. The drive is a tone, a sine: the
+   page offers no other kind. A model with no drive has no such button.
 4. **How far your sets may differ**: the ranges a training draws its sets from. For every example it
    draws a new set, anywhere inside them. **A posterior reads any set inside these ranges, and no other.**
    Wider ranges make a training more general and a little less sharp.
@@ -990,7 +1008,8 @@ you typed it. What is proposed:
 | Tones at once, Phase, Constant force | 1 or 2, any phase, none |
 
 A model with several drives also has "Drives a set may have", a tick for each. They must be given in one
-unit, since every amplitude is drawn from one range.
+unit, since every amplitude is drawn from one range: an experiment that ticks a force and a voltage, say,
+is one no training can be made for.
 
 **What it makes**, at the right. "Three sets it might draw" shows three sets drawn from the ranges as the
 training draws its own, a bar a recording, and **Draw again** draws three others. "Your training will be
@@ -1009,8 +1028,9 @@ since frames show none above it.
 **Before you save** lists what stops the save, what is worth knowing, and the file a save would write.
 What stops it also stands under its own row. Worth knowing, though it stops nothing: that no noise was
 typed, so that the training's recordings are cleaner than yours; that an amplitude, or a range of them,
-was typed under a drive given in one unit and is read under one given in another, its number standing
-as you typed it; and that one frame is a large part of the model's longest time scale, so that what is
+was typed under a drive given in one unit and is read under one given in another, or a noise under a
+variable shown in one unit that is shown in another now, the number standing as you typed it; and that
+one frame is a large part of the model's longest time scale, so that what is
 simulated may differ from the model. **Save experiment**
 writes one file, `experiments/<name>.json` in the model's folder, and is refused while a run is live.
 
@@ -1102,11 +1122,10 @@ and requires one; the Training step trains on its family, the Checks step reads 
 sets of recordings made from it ([The pass rule](science.md#the-pass-rule)), Inference simulates a cell
 at one of them and writes a bench experiment from its table, and a
 run plan names one under its first heading
-(`experiment = development`). The test suites read the shipped experiments, simulate their recordings
-([An experiment's recordings](architecture.md#an-experiments-recordings)) and draw designs from
-their families ([Drawing designs from a family](#drawing-designs-from-a-family)).
+(`experiment = development`). A record and the command line call a set of recordings a *design*, and so
+does this section.
 
-The typed 3D model's acceptance experiment ships in its folder,
+The typed 3D model's acceptance experiment stands in its folder,
 `Resources/Models/hairbundlegatingspring3d/experiments/acceptance.json`. It is printed here with
 each short part on one line; the file itself is its writer's text, in which every list and object
 takes lines of its own:
@@ -1165,8 +1184,8 @@ and made of 1 or 2 components, and 1 to 32 recordings in all, each 1 to 60 s lon
 and they always keep the one channel.
 
 **Several variables.** Each channel is one variable, recorded in the same frames as the others. A
-second channel beside `x` makes an experiment of two, as `development-two.json` is ([The shipped
-experiments](#the-shipped-experiments)): `p`, the open probability. The family's `keep` gives each
+second channel beside `x` makes an experiment of two, as `development-two.json` is ([The hair bundle's
+experiments](#the-hair-bundles-experiments)): `p`, the open probability. The family's `keep` gives each
 variable its chance of being recorded, and each design a training draws keeps or hides each variable
 for all its recordings together. At least one variable is at 1, so that no design records nothing.
 With `"keep": {"x": 1.0, "p": 0.5}` half the designs record both and half record `x` alone, and `p`
@@ -1308,7 +1327,7 @@ channels[0].noise: the measurement noise must be a finite number at least 0, in 
 **The writer.** `experiment_text` gives an experiment's text: canonical JSON, with a two-space
 indent, the keys in the order above and one line end at the end. It reads its own text back before
 it returns it, so that what the reader would refuse, or read back as something else, is refused and
-never written. Each shipped file is its writer's text.
+never written.
 
 **The default experiment.** `core.experiments.default_experiment` gives any model a first
 experiment, named `default`: its first variable recorded at `x_scale`, with no offset and no noise;
@@ -1323,22 +1342,17 @@ change to `config.py` fails that test rather than moving the default. A model sa
 `experiments/default.json`, so that a training can be set up for it at once. While that file is as
 PRISM wrote it, a save that gives the first variable another name writes it again under the new one.
 
-### The shipped experiments
+### The hair bundle's experiments
 
-Nine experiments ship in the typed 3D model's folder,
-`Resources/Models/hairbundlegatingspring3d/experiments/`, each its writer's text and each read whole
-by the reader (`tests/test_experiments.py::test_the_four_shipped_experiments_load_with_their_counts`
-holds the four of one variable besides the acceptance experiment to their parts and their counts,
-and `tests/test_experiments.py::test_the_development_experiment_of_two_variables_is_developments_with_p_kept_half_the_time`
-and `tests/test_experiments.py::test_each_pass_rule_design_has_a_twin_of_two_variables_with_the_same_recordings`
-the four of two variables):
+The typed 3D model's folder holds nine experiments, in
+`Resources/Models/hairbundlegatingspring3d/experiments/`, each its writer's text:
 
 - `acceptance.json`, printed above.
 - `development.json`, the development experiment: the acceptance experiment's channel, condition
   and four recordings, and its family but for the lengths, which run from 1 to 10 s on a log scale
   (`"length": {"lo": 1.0, "hi": 10.0, "scale": "log"}`).
 - `spontaneous-pair.json`: two spontaneous recordings of 10 s, and no condition.
-- `bench.json`: the typical bench design, the acceptance experiment's four recordings of 10 s, two
+- `bench.json`: the typical bench set, the acceptance experiment's four recordings of 10 s, two
   spontaneous and two driven at the entrained cell's tone.
 - `largest.json`: a design of as many recordings as the development family draws, 32 of 10 s: 8
   spontaneous, then two at each of 12 tones, `tone_01` to `tone_12`, each a sine of 2 pN on `F`
@@ -1394,9 +1408,8 @@ nothing is written; another text there is refused under the observation's name, 
 as it was. A length the family does not draw is refused by the writer, as the reader would refuse
 it, and so is a name no file can take, or one Windows keeps for a device (`CON`, `NUL`, `COM1` and
 the like), and a place that holds what cannot be read as a file. The [sets](command-line.md#sets)
-family reads one as `bench/NAME`. A bench experiment is an input like any other file under the
-model's folder: until it is committed the tree is changed, and every record made after it is
-written is stamped as made from a changed tree, so commit it after the inference that wrote it.
+family reads one as `bench/NAME`. The inference's record keeps a copy of it, as every record keeps one of
+what it was made from ([What a record keeps](getting-started.md#what-a-record-keeps)).
 
 In the window, step 5's table of recordings is this table: "Spontaneous recordings" first, then a
 group a drive, one tone or two, each its frequency in Hz and its amplitude in the unit the model gives

@@ -118,25 +118,6 @@ installation has no `Resources/Models/` folder, and the first model you type or 
   `<records root>/<kind directory>/<name>__<id>/`. [The artifact store](#the-artifact-store) below
   describes them, and the few outputs that are not records.
 
-### Keeping a copy of your models
-
-Your models are yours alone: they stand in `Resources/Models/` in PRISM's own folder, which git passes
-over, so no commit and no push holds them, and a fresh clone of PRISM has none.
-
-- **To keep one**, copy its whole folder, `Resources/Models/<name>/`, to wherever you keep what you
-  would not lose: another drive, a backed-up folder. **Open the folder**, beside the model under Your
-  own models, shows it. Copy it again after you change it, and with PRISM idle: a plan, an experiment or a
-  bench experiment saved since is in the folder and not in the copy.
-- **To have it back**, on this computer or another, press **Import a model…** and choose the copy
-  ([Importing a model](recordings.md#importing-a-model)). It comes in byte for byte, and the copy stays
-  as it was. A model of that name already there has to be deleted first.
-- **What git can do to them.** `git clean -x` removes every file git passes over, your models among
-  them. Checking out a commit from before PRISM stopped shipping a model, the hair bundle, writes that
-  commit's files over yours of the same names, and going back to a newer one removes them. To look at such
-  a commit, use a second clone.
-
-The records are in git no more than the models are: `Artifacts/` is a folder of its own to copy.
-
 `core.config` resolves both roots from its own location, never from the working directory, and an
 environment variable overrides each:
 
@@ -165,6 +146,25 @@ $env:PRISM_ARTIFACTS = "$HOME\prism-scratch"
 ```bash
 export PRISM_ARTIFACTS="$HOME/prism-scratch"
 ```
+
+### Keeping a copy of your models
+
+Your models are yours alone: they stand in `Resources/Models/` in PRISM's own folder, which git passes
+over, so no commit and no push holds them, and a fresh clone of PRISM has none.
+
+- **To keep one**, copy its whole folder, `Resources/Models/<name>/`, to wherever you keep what you
+  would not lose: another drive, a backed-up folder. **Open the folder**, beside the model under Your
+  own models, shows it. Copy it again after you change it, and with PRISM idle: a plan, an experiment or a
+  bench experiment saved since is in the folder and not in the copy.
+- **To have it back**, on this computer or another, press **Import a model…** and choose the copy
+  ([Importing a model](recordings.md#importing-a-model)). It comes in byte for byte, and the copy stays
+  as it was. A model of that name already there has to be deleted first.
+- **What git can do to them.** `git clean -x` removes every file git passes over, your models among
+  them. Checking out a commit from before PRISM stopped shipping a model, the hair bundle, writes that
+  commit's files over yours of the same names, and going back to a newer one removes them. To look at such
+  a commit, use a second clone.
+
+The records are in git no more than the models are: `Artifacts/` is a folder of its own to copy.
 
 ## A first run in the window
 
@@ -340,8 +340,8 @@ run is live.
 
 **A model changed under what is in use.** A model can be deleted, saved again or imported anew while the
 steps hold it, or a prior or a posterior made with it. The step that holds what no longer fits is marked
-Attention, and says why under "Before you start" before any press; the steps after it say what they need,
-"Needs step 1 applied again" say; and no run starts. What lifts it depends on what changed:
+Attention, and says why under "Before you start" before any press; the steps after it say what they wait
+for ("Needs step 1 applied again"); and no run starts. What lifts it depends on what changed:
 
 - **the model is gone** ("not in PRISM"): import it again, or apply another in step 1;
 - **the units its file gives changed** since step 1 was applied ("units changed"): apply step 1 again,
@@ -476,7 +476,9 @@ A record's directory holds:
 - its payload files, such as `prior.pt`, `posterior.pt` or `results.json`, and a
   `figures/` folder of its figures;
 - a copy of each input file it was made from, as the run read it: the model's file, its bounds, its
-  units, the cell file of a simulated cell, and the experiment. Each has its own file's name. Records
+  units, the cell file of a simulated cell, and the experiment. Each has its own file's name; where two
+  share one, as `default.json` often does, they are `default-bounds.json` and `default-cell.json`. A copy
+  that could not be written is said, and never costs the run. Records
   shows under each input "kept here as", and says of a copy that is no longer as it was written that it
   was changed, or is gone. So a record can be read, and what it was made from had again, when the file
   has been edited since or the model deleted.
@@ -487,7 +489,7 @@ than it did. What the two files say is compared, not their bytes.
 
 | no change | a change |
 |---|---|
-| a label, a usual value, a default range, a comment in the units file | an equation, a noise, a start or a named expression |
+| a label, a usual value, a default range, a comment in the units file | a variable more or fewer, an equation, a noise, a start or a named expression |
 | the file's format, its spacing, the order of its parts | a constant, or how a scale is worked out |
 | the spacing of an equation, the order of a sum's terms, how a number is written | a drive: one more or fewer, its unit, what it is divided by |
 | | the unit of a length or a time, or of a force where the model has one |
@@ -501,8 +503,8 @@ proves the two equal. The refusal says what differs, and where the record's own 
 - **to go on with the changed model**, make a prior and a training for it. The old results stay in
   Records, can be read there, and no longer keep the model's page closed;
 - **to have both**, import the record's copy as a model of another name: write the new name in the file and
-  in the file's own name, and put it in a folder with the units file, `units.txt`, and a folder `bounds`
-  that holds the bounds file, both also in the record. That makes a separate model, for what is made with
+  in the file's own name, and put it in a folder with the record's units file and a folder `bounds` that
+  holds its bounds file, as the refusal says. That makes a separate model, for what is made with
   it from then on: it does not bring the old result back, which is held to its own model's name.
 
 A record made before PRISM kept these copies has none, and is read by its model's name alone: nothing

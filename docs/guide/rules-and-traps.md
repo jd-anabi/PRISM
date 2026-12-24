@@ -1,6 +1,6 @@
 # Rules and traps
 
-Checked against commit b855c285.
+Checked against commit 752323ee.
 
 This page is for whoever changes the code. It holds the rules the code keeps, each with where it is
 enforced; the safety rules of a narrowing round, as a table, and of a set posterior's, as another;
@@ -441,14 +441,19 @@ What the window remembers, and why, is in
   `tests/test_plans.py::test_the_plan_reader_imports_neither_torch_nor_the_toolkit_nor_the_configuration`.
 - **A Resume is offered only where the record says it can be resumed.** A kept training on sets
   of recordings resumes only while its prior, its experiment's family, its statistic sets, the
-  model's file, the units file, its settings, the code that trains the network, the libraries, the
-  card's kernel sources and NVRTC's version are what it was trained with; a kept training an earlier
+  model's file and the units file step 1 holds, each byte for byte, its settings, the code that trains
+  the network, the libraries, the card's kernel sources and NVRTC's version are what it was trained with.
+  So any save of its model stops it, a label's among them, until the file is put back: its record holds a
+  copy of both ([After a reopening](getting-started.md#a-first-run-in-the-window)). A **Continue** begins
+  its trainings anew, and is held to what the files say alone. A kept training an earlier
   PRISM made is listed on no step, since the window no longer trains its design: Records lists it and
   deletes it. Guard:
   `core.gui.panels.inference.resume.set_resume_problems` (and `set_round_problems` for a kept round)
   is asked before anything is read, and a kept training that cannot resume says why on its row and
   offers only Delete. Pinned by
-  `tests/test_applied_and_pending.py::test_a_kept_set_training_that_cannot_be_resumed_says_why_on_its_row_and_its_resume_starts_nothing`.
+  `tests/test_applied_and_pending.py::test_a_kept_set_training_that_cannot_be_resumed_says_why_on_its_row_and_its_resume_starts_nothing`,
+  `tests/test_input_copies.py::test_a_kept_trainings_row_says_that_its_model_has_changed_before_the_press` and
+  `::test_a_resume_is_held_to_the_units_step_1_held_as_the_trainer_holds_it`.
 - **A painted device reads the look's table, and whatever the engine draws is drawn light.** A colour
   written into a painter, or a figure that followed the appearance, would split a stored figure
   across two palettes. Guard: every painter (`core/gui/paint.py`, the time axis, the marks) reads
@@ -521,12 +526,44 @@ The rules themselves are in
   `core.Helpers.file_manager.parse_bounds_file` refuses a name with brackets under a `#` line that names no
   section, naming both lines, in its strict way of reading and in the other. Pinned by
   `tests/test_input_files.py::test_a_comment_inside_a_part_of_a_text_bounds_file_hides_no_name`.
+- **A person's models are in no repository.** Git passes over `Resources/Models/`, so nothing PRISM does
+  keeps a second copy of a model but the records made with it, and a git command can take one away: a
+  `git clean -x` removes the folder, and checking out, or bisecting across, a commit from before PRISM
+  stopped shipping a model writes that commit's files over a person's of the same names and removes them on
+  the way back. Work on such a commit in a second clone, or read one file of it with `git show`. A person's
+  own copy is the model's folder, kept elsewhere ([Keeping a copy of your
+  models](getting-started.md#keeping-a-copy-of-your-models)). The suites read a copy of their own, in
+  `tests/inputs/`, and never a person's folder. Pinned by
+  `tests/test_suite_inputs.py::test_the_real_folder_is_watched_and_never_read` and
+  `::test_a_save_in_a_persons_own_folder_is_refused_before_it_happens`.
+- **A result is read only with the model it was made with.** A model keeps its name while its equations
+  change, and a posterior read with another model's equations gives numbers that look like any. Guard: each
+  record holds a copy of the files it was made from (`core.artifacts.copies.keep`), and the loaders of a
+  prior and of a posterior on sets of recordings, an average's trainings with it, compare the copy with the
+  model as it is (`core.artifacts.copies.refuse_another_model`), as does each public entry, of what it is
+  handed (`refuse_in_use`, in `core.runs.public_entry`). What the files say is compared and never their
+  bytes (`core.Helpers.model_store.differs`): the equations, the noises, the starts, the named expressions,
+  the constants, the drives, the scales and the units, and no label, usual value or range. Two equations
+  are the same when they are the same sum of the same terms, in any order and spacing; one worked over by
+  hand is another. A record that keeps no copy is told by its model's name alone. An observation is not
+  compared: it holds recordings, and the posterior it is read with is. Pinned by
+  `tests/test_input_copies.py::test_a_model_with_another_equation_is_refused_by_name`,
+  `::test_each_record_a_stage_is_handed_is_held_to_the_model`, `::test_each_part_a_simulation_reads_is_told`,
+  `::test_a_label_a_usual_value_or_the_format_changes_nothing` and
+  `::test_a_record_without_copies_loads_as_it_did`.
+- **A copy that cannot be written loses no run.** Copies are written as a record is committed, at the end
+  of what may have been days; a full disk or a file held open there must not cost the result. Guard:
+  `core.artifacts.copies.keep` says what it could not copy and goes on. Pinned by
+  `tests/test_input_copies.py::test_a_copy_that_cannot_be_written_never_loses_the_run`.
 - **A model a record was made with is never changed.** A prior, a posterior and a kept training name
-  their model by its name, and would tell of a model that is no longer there. Guard:
+  their model by its name, and would be refused with the model as it had become. A record made with other
+  equations or units than the model has now is refused already, and holds nothing back
+  (`Use.otherwise`). Guard:
   `core.Helpers.model_draft.save_draft` reads the records again (`core.artifacts.used`) and writes one
   new bounds file of such a model, or refuses. Pinned by
   `tests/test_model_draft.py::test_a_used_model_gains_ranges_and_nothing_else` and
-  `::test_a_model_used_since_it_was_opened_is_not_written_over`.
+  `::test_a_model_used_since_it_was_opened_is_not_written_over`, and
+  `tests/test_input_copies.py::test_a_record_made_with_other_equations_is_no_use_of_the_model`.
 - **A number is never left under another unit than the one it was typed in.** The bounds and cell
   files and an experiment's amplitudes hold bare numbers, so a change of the model's units, or of a
   drive's, would make every file that is not written in the same save say something else. Guard:
@@ -791,7 +828,7 @@ how its recordings are simulated in
   The set simulation call builds a drive at a single time on each entry point a batch drives before
   anything is drawn or launched, so a batch that drives a recording on such a box is refused before
   anything is spent, and a batch of spontaneous recordings alone, which reads neither, is not. No
-  shipped bounds file declares either. Pinned by
+  bounds file of the hair bundle declares either, nor one the window writes for a model typed there. Pinned by
   `tests/test_set_simulation.py::test_a_box_s_offsets_are_refused_for_a_driven_batch`.
 
 ### The fused simulator
@@ -901,7 +938,8 @@ and what it computes against the earlier simulator in
   `tests/test_kernel_printer.py::test_no_double_precision_but_nvidias_trigonometry` (each model's
   printed code, and the scan finding a slip, alone or beside a sine),
   `tests/test_fused_kernel.py::test_the_kernel_carries_no_double_precision_but_nvidias_trigonometry`
-  (every shipped model's whole kernel, on both steps, its noise drawn or read from a buffer,
+  (the whole kernel of the suites' hair bundle and of each of their small models, on both steps, its noise
+  drawn or read from a buffer,
   spontaneous and with one and with three components a recording),
   `::test_a_kernel_whose_ptx_computes_in_double_is_refused_as_it_is_built`,
   `::test_the_double_precision_scan_says_one_line_for_one` (the refusal's count of the lines, in

@@ -1,6 +1,6 @@
 # Testing
 
-Checked against commit b855c285.
+Checked against commit 752323ee.
 
 This page is for whoever changes the code: the interpreter and the environment a check needs, the
 test gates and their markers, the card tests the fast gate runs, the command lines that run the
@@ -1718,13 +1718,22 @@ are in [The hybrid representation](architecture.md#the-hybrid-representation).
   `finally`, and each folder left empty with them, and leaves any other file where it is;
   `sbitest_installed` takes them out however its block ends, and
   an install that fails partway takes out what it wrote. An install registers every model
-  file on disk (`core.registry.load_user_models`), and its teardown takes out the test model alone,
-  so the suites' own model, the typed 3D hair-bundle model, stays registered for the rest
-  of the process, and every model list a later test builds lists it, its name of 24 characters.
+  file on disk (`core.registry.load_user_models`), and its teardown takes out the test model alone; the
+  others go with `models_of_your_own`, which the module's fixture holds around it.
   Every other suite that saves, imports or deletes a model does so in a folder of models of the test's
   own too (`config.MODELS_PATH`, moved with `monkeypatch`): the inputs every suite reads are one copy,
   and the session guard `_no_model_saved_among_the_inputs` refuses a save or a delete there. An
   install that finds any file in the test model's folder refuses before it writes anything, naming it.
+- **A window test asks for its model.** A test begins with no model of the suites registered, as a PRISM
+  with none, and what it registers goes as it ends
+  ([the per-test fixtures](#test-gates-and-markers)). One whose pages need a model lists it itself: the
+  fixture `typed_listed` (`tests/conftest.py`) or `models_of_your_own` (`tests/_fixtures.py`) registers the
+  suites' hair bundle, `TYPED_MODEL` by name, or it installs a small one of its own. A test that took
+  "the first model of the list" would read whatever stands there.
+- **Comparing with an older commit.** PRISM once shipped the hair bundle, so checking out a commit from then,
+  or a `git bisect` that crosses it, writes over your own model files of the same names and removes them on
+  the way back ([Keeping a copy of your models](getting-started.md#keeping-a-copy-of-your-models)). Bisect
+  in a second clone, or export one commit with `git archive`.
 - **A widget that was never shown** reports a placeholder size from `width()`: 640×480 for one built
   without a parent, 100×30 for one built inside another. The suites run offscreen and show nothing,
   so assert on `sizeHint()`, `minimumSizeHint()` or `maximumWidth()`, or show the widget, resize it

@@ -1,6 +1,6 @@
 # The command-line tool
 
-Checked against commit b855c285.
+Checked against commit 752323ee.
 
 `python -m core <subcommand> [<mode>] <flags>` is PRISM's command-line tool (`core.tool`). It takes
 flags only and never prompts, so a run can be written down and repeated. This page lists every
@@ -8,7 +8,10 @@ subcommand, mode and flag: the conventions and the shared flag groups first, the
 command, in the order `python -m core --help` lists them, then worked examples. Where a command's
 `--help` states a flag's default, it ends the flag's help with a `(default ...)` clause, and the
 flag's entry here ends with the same clause. The examples are run from the repository root, as
-[Launching PRISM](getting-started.md#launching-prism) explains.
+[Launching PRISM](getting-started.md#launching-prism) explains. They name the typed 3D hair-bundle model,
+which PRISM does not ship: import its folder in the window first ([Importing a
+model](recordings.md#importing-a-model)), or name a model of your own, its files and its experiment. The
+tool itself imports no model and types none.
 
 ## Conventions
 
@@ -17,6 +20,12 @@ flag's entry here ends with the same clause. The examples are run from the repos
   as [The artifact store](getting-started.md#the-artifact-store) describes. That section also says
   what a record holds and what the kinds, names and ids are, and
   [Inputs and records](getting-started.md#inputs-and-records) says where each run saves.
+- **A prior and a posterior are held to their model.** Wherever a command loads one, it is refused, under
+  the flag that named it, once the model of that name has other equations, constants or drives than it was
+  made with, an average's trainings with it; the refusal says what differs and where the record keeps the
+  file it was made with. In other units it is refused too, and the line ends at the message, as the tool
+  has no units flag. What counts as a change is in [What a record
+  keeps](getting-started.md#what-a-record-keeps).
 - **Run plans.** The window fills the settings of every step from a plan file
   ([Run plans](recordings.md#run-plans)); the tool reads none, and takes the same settings as flags of
   `prior` and the `sets` modes, all but typed units, which have none (the tool reads the model's units
@@ -399,7 +408,10 @@ load it with the loader of set posteriors. Its
 fit is kept after every pass as a record of the kind `fit` (`artifacts list fit`), removed once the
 posterior is written. After a Ctrl-C, a crash or a power cut, the same command with
 `--resume-fit <id>` continues it from its last saved pass; without `--seed`, the tool takes the
-kept training's own, since a resume on another seed is refused.
+kept training's own, since a resume on another seed is refused. The model's file and its units file have
+to be, byte for byte, those it was begun with: put the copies its record keeps back in the model's folder
+where they are not. The tool reads the units file of the model's folder alone, so a training begun in the
+window with a units file chosen elsewhere is resumed in the window.
 
 With `--trainings K` above one it writes each training's posterior as it finishes, each holding
 its place in the average (`averaging` in its record's configuration: the average's name, the count,
@@ -417,9 +429,9 @@ no training: the same command with `--continue-after <ref>`, the last finished, 
 
 **Refuses**, before anything is loaded, a `--budget-minutes` that is not a finite number of
 minutes above 0, in the minutes typed `(--budget-minutes)`. Then, before anything is spent: a prior
-that is not there or does not match `--bounds`, one made for another model being taken when its
-parameters, their order and their ends and its log box are the box's, and refused naming what
-differs otherwise `(--prior)`; an experiment file that is not there or that the experiment's reader
+that is not there or does not match `--bounds`: one made for another model, for this one with other
+equations, or over other parameters, another order of them, other ends or another log box, naming what
+differs `(--prior)`; an experiment file that is not there or that the experiment's reader
 refuses `(--experiment)`; a device that is not the card `(--device)`; a `--seed` out of range
 `(--seed)`; a knob that is not a number of its kind, naming its flag (`--pass-rows`,
 `--validation-rows`, `--batch-frames`, `--call-frames` and `--max-passes`); a statistic set
@@ -883,7 +895,7 @@ fields are those of the subset that decides it, the first that fails or else the
 with each subset for several variables, and the rule's are logged as `[sets]` lines. With a narrowed posterior, `results.accepted` lists
 `truncated`. Every check draws from the one seed, so the designs' verdicts are paired readings of
 largely the same truths, not independent trials. The window's Checks step runs the rule at all three
-designs, or at one with **Run at this design**, at the full sizes alone.
+designs, or at one with **Run at this set**, at the full sizes alone.
 
 A design's `floor` holds:
 
@@ -1269,7 +1281,8 @@ Then each stage refuses as its own mode does, a `--prior` that is not in the sto
 box or was made by an earlier PRISM among them `(--prior)`. A simulated recording that is not finite,
 or an observation whose digest is not the recordings', fails the run.
 
-**Usage errors**: one or two of `--model`, `--bounds` and `--experiment` without the rest.
+**Usage errors**: any of `--model`, `--bounds` and `--experiment` left out, all three among them. The line
+names those not given, and no store is made.
 
 **Exit codes** as in [Exit codes](#exit-codes).
 
@@ -1579,16 +1592,16 @@ screen. [Browsing the store](getting-started.md#browsing-the-store) sets the two
 `python -m core artifacts list [<kind>]`: one line per record of a kind, or, with no kind, of all
 seven under `== <kind> ==` headings. The mode takes no flags.
 
-The columns are the window's, lower-cased: name and created for every kind; then mode, design and
-amortized for a posterior, mode and design for an
-observation, check, design and result for a calibration and a diagnostic, and, for a kept training
+The columns are the window's, lower-cased: name and created for every kind; then mode, experiment and
+amortized for a posterior, mode and experiment for an
+observation, check, set and result for a calibration and a diagnostic, and, for a kept training
 (`fit`), "for", passes and state; then the note. A record on sets of recordings says its mode as
-"sets", "sets, average of 3", "sets, narrowed" or "sets, narrowed average of 3" and its design as
-the experiment it was made for (a
+"sets", "sets, average of 3", "sets, narrowed" or "sets, narrowed average of 3" and, as its experiment,
+the one it was made for (a
 narrowed posterior's with the observation it was narrowed around, by its name, or by its id once that
-observation is gone; an observation's with its count of recordings; a check's as the design it was read
-at); a record of
-the earlier design, which an earlier PRISM made, shows its width as its design and a diagnostic of
+observation is gone; an observation's with its count of recordings); a check's set is the design it was
+read at; a record of
+the earlier design, which an earlier PRISM made, shows its width there and a diagnostic of
 that design its variant as its check. A directory with no usable manifest
 comes last, as `incomplete  <dir>  -- <reason>`. With no kind, the kinds that hold nothing are
 named on a trailing `nothing in:` line.
@@ -1602,7 +1615,8 @@ named on a trailing `nothing in:` line.
 pane renders it, then `== records ==` and the tail of its `log.txt`, at most the last 1 MiB. The
 mode takes no flags. A record an earlier PRISM made is said so first, in the one sentence every
 refusal of it gives ("The posterior 'p' was made by an earlier PRISM, which this one cannot read."),
-above its manifest. A note follows the manifest when the directory's name disagrees with it, which a
+above its manifest. Under each input file stands the copy the record keeps of it, "kept here as" and its
+name, or that none is kept, and whether the copy was changed or taken away since. A note follows the manifest when the directory's name disagrees with it, which a
 refused rename leaves. A record written outside a run has no log, and says so.
 
 **Exit codes** as in [Exit codes](#exit-codes); a reference that names no complete record is refused.
@@ -1672,7 +1686,8 @@ rather than raised.
 
 The example writes into whatever records root is current when it runs, so the first line points
 `PRISM_ARTIFACTS` at a scratch folder, and the real store gains nothing. When you are done, delete
-the scratch folder.
+the scratch folder. The hair bundle's folder has to be imported first ([Importing a
+model](recordings.md#importing-a-model)).
 
 **A chain of sets of recordings at small sizes.** The prior builds at its full default size, which
 took 78 seconds on an RTX 5070 Ti and takes longer on the CPU. The training, its calibration and the

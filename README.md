@@ -1,6 +1,6 @@
 # PRISM
 
-Research tool for inferring, by simulation-based inference, the parameters of a simulated biophysical model of the inner-ear hair-cell bundle. The application (**PRISM**) has two front ends over one core: a PySide6 desktop GUI and the command-line tool `python -m core`.
+Research tool for inferring, by simulation-based inference, the parameters of a simulated biophysical model from recordings of a cell, the inner-ear hair-cell bundle above all. It ships no model: a model is typed into it, or its folder is imported. The application (**PRISM**) has two front ends over one core: a PySide6 desktop GUI and the command-line tool `python -m core`.
 
 Start with the guide in [docs/guide/](docs/guide/): it explains how to use, run and maintain PRISM, with a reading path for each kind of reader.
 
@@ -165,9 +165,11 @@ On Windows the launcher starts PRISM without a console, so nothing the program p
 
 For the direct launch, and for the command-line tool below, `python` is the environment's: activate `.venv` first (`source .venv/bin/activate` on macOS/Linux, `.venv\Scripts\activate` on Windows), or call its Python by its path (`.venv/bin/python -m core.gui`, `.venv\Scripts\python.exe -m core.gui`). On macOS/Linux, `bash run.sh` uses `.venv/bin/python` itself, else `python3`; it starts PRISM in the background and gives the prompt back at once, after one line that says where to look if no window opens: what PRISM prints goes to `window-log.txt` beside its settings file, as on Windows.
 
+**The first start.** PRISM opens on "Start with a model": type one, or import the folder of one you kept ([From nothing to a first result](docs/guide/getting-started.md#a-first-run-in-the-window)). Your models stand in `Resources/Models/`, which git passes over: [keep a copy of them](docs/guide/getting-started.md#keeping-a-copy-of-your-models).
+
 ## The command-line tool
 
-PRISM has two front ends over one core: the desktop window and the command-line tool, `python -m core <subcommand> [<mode>] <flags>`. The tool takes flags only and never prompts, so a run can be written down and repeated. The tool's `sets` family runs the stages of sets of recordings, its `identifiability` family reads how well a model's parameters can be told apart (the trained report of a set posterior, the local map and the rough report), and its `artifacts` family is the twin of the window's Records screen. Run it from the repository root, in the environment the window uses. No flag edits a configuration constant: each becomes an argument to a stage, to the configuration or to the store the tool builds, so a flag you leave off gives the stage's own default, except `sets train --seed` (the tool draws and records one) and `sets smoke` (which always passes its own small sizes; [the rule](docs/guide/command-line.md#conventions)). `--bounds` is required by every command but `artifacts` and `sets smoke`, which runs the typed 3D model on its own box: the bounds file declares which parameters are inferred and in what order, and what a stored prior or posterior is checked against.
+PRISM has two front ends over one core: the desktop window and the command-line tool, `python -m core <subcommand> [<mode>] <flags>`. The tool takes flags only and never prompts, so a run can be written down and repeated. The tool's `sets` family runs the stages of sets of recordings, its `identifiability` family reads how well a model's parameters can be told apart (the trained report of a set posterior, the local map and the rough report), and its `artifacts` family is the twin of the window's Records screen. Run it from the repository root, in the environment the window uses. No flag edits a configuration constant: each becomes an argument to a stage, to the configuration or to the store the tool builds, so a flag you leave off gives the stage's own default, except `sets train --seed` (the tool draws and records one) and `sets smoke` (which always passes its own small sizes; [the rule](docs/guide/command-line.md#conventions)). `--bounds` is required by every command but `artifacts`: the bounds file declares which parameters are inferred and in what order, and what a stored prior or posterior is checked against.
 
 One row per subcommand, and per mode where a subcommand has modes; each name links to its section of the command-line page. The store's kinds are `prior`, `posterior`, `observation`, `calibration`, `inference`, `diagnostic` and `fit`.
 
@@ -184,7 +186,7 @@ One row per subcommand, and per mode where a subcommand has modes; each name lin
 | [`sets step`](docs/guide/command-line.md#sets-step) | Checks whether a set posterior reads observations simulated at half the step as it reads them at the step | `diagnostic` |
 | [`sets input-use`](docs/guide/command-line.md#sets-input-use) | Reads how far a set posterior's loss rises when each part of its input is replaced by its mean | `diagnostic` |
 | [`sets round`](docs/guide/command-line.md#sets-round) | Narrows a set posterior at an observation an inference wrote and trains a posterior inside that region | `posterior` (its mode `sets`, not amortized); as it runs, a kept training (`fit`) |
-| [`sets smoke`](docs/guide/command-line.md#sets-smoke) | Runs sets of recordings end to end at small sizes on the card, as a test | every kind but `fit`, into a store of its own |
+| [`sets smoke`](docs/guide/command-line.md#sets-smoke) | Runs a model of yours through sets of recordings end to end at small sizes on the card, as a test | every kind but `fit`, into a store of its own |
 | [`identifiability report`](docs/guide/command-line.md#identifiability-report) | Reads what a set posterior learned of each parameter at a few designs, with each subset of its variables, and which variable it needs for which parameter | `diagnostic` (its variant `identifiability report`) |
 | [`identifiability map`](docs/guide/command-line.md#identifiability-map) | Reads how well a set posterior's representation tells each parameter at a few points of its box, at a design | `diagnostic` (its variant `local map`) |
 | [`identifiability rough`](docs/guide/command-line.md#identifiability-rough) | Reads how well an experiment's statistics alone tell each parameter at a few points of the box, before any training | `diagnostic` (its variant `rough report`) |
@@ -209,7 +211,7 @@ Three environment variables, the ones `python -m core --help` names; the last is
 
 Exit codes ([details](docs/guide/command-line.md#exit-codes)): `0` success, and a result the command judged, such as a calibration whose verdict is FAIL; `1` a refusal, printed as `prism <subcommand>: refused: <message>`, usually ending with the flag that answers it (an error raised as a plain `ValueError`, or a missing file that no check names, adds its class before the message and `[raised at <file>:<line>]` after it), or a bug; `2` a usage error; `130` Ctrl-C.
 
-One example, run from the repository root in one shell. The first line points `PRISM_ARTIFACTS` at a scratch folder, so the real `Artifacts/` gains nothing; delete that folder when you are done.
+One example, run from the repository root in one shell, on the typed 3D hair-bundle model, whose folder has to be imported first; with another model, name its own files. The first line points `PRISM_ARTIFACTS` at a scratch folder, so the real `Artifacts/` gains nothing; delete that folder when you are done.
 
 **A chain of sets of recordings.** The prior builds at its full default size, about a minute and a half on the card and longer on the CPU; the training, its calibration and the inference run at sizes that show the chain working and mean nothing more. The last line prints the inference's lineage back to the prior.
 

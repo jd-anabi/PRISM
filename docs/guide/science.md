@@ -1,6 +1,6 @@
 # The science behind the settings
 
-Checked against commit b855c285.
+Checked against commit 752323ee.
 
 ## Nondimensionalisation
 
@@ -804,10 +804,11 @@ What is left is a different observation:
   ([Open questions](#open-questions));
 - another variable. An experiment file can describe any expression of the model's variables,
   intermediates and parameters, and a posterior is trained on one variable or several ([Several
-  variables](#several-variables)); five of the experiments PRISM ships record `x` and the other four
-  record `p` beside it ([The shipped experiments](recordings.md#the-shipped-experiments)). The open
-  probability gave n and tau_c a little and temp nothing. temp enters only the motor's noise, and no
-  shipped experiment records the motor.
+  variables](#several-variables)); five of the hair bundle's nine experiments record `x` and the other
+  four record `p` beside it ([The hair bundle's
+  experiments](recordings.md#the-hair-bundles-experiments)). The open
+  probability gave n and tau_c a little and temp nothing. temp enters only the motor's noise, and none of
+  the nine records the motor.
 
 On a tier-1 box, as here, a driven recording already gives n a second route, through the derived
 force scale that divides the drive, which it shares with the bath temperature T as the product n · T
@@ -900,20 +901,21 @@ today's computed while it was there:
   computed on the card: each intermediate whose value is a number written into its readers, and a
   noise strength that is a number doubled in double, and rounded once. That equals
   the model's own functions, which read an intermediate as its own value and double a strength's
-  float32, wherever writing the number in changes no rounding, as in every shipped model. The two
+  float32, wherever writing the number in changes no rounding, as in the typed 3D model and the other
+  models PRISM then shipped. The two
   part by float32's rounding where a number intermediate joins a run of numbers once written in, the
   run then folded in double, and in the noise amplitude of a strength that is a number below
   float32's smallest normal number. Compiled without contraction into fused multiply-adds, every
-  printed intermediate, drift, noise strength, noise amplitude and channel of each shipped typed
-  model, and of a synthetic model that uses every function and every power of the grammar, is that
+  printed intermediate, drift, noise strength, noise amplitude and channel of the typed 3D model, of the
+  suites' small models, and of a synthetic model that uses every function and every power of the grammar, is that
   arithmetic to the bit at random points of its box; with the contraction a kernel is compiled
   with, it is within 1e-5 of the value and 1e-6 of its column's largest
   (`tests/test_kernel_printer.py`). The reference it is held to is the plain stepping's evaluation
   (`core.Models.stepping`: the same forms as closures, in eager torch).
 - **The step, on shared normals.** The kernel's reference is the plain stepping, which steps those
   forms one fine step at a time in eager torch, in the kernel's order of operations, on unit normals
-  handed in. Handed the same unit normals and the same drive as the stepping, each shipped typed
-  model's kernel steps as it does, over a settling and then frames, spontaneous and, for the typed
+  handed in. Handed the same unit normals and the same drive as the stepping, the kernel of each of those
+  typed models steps as it does, over a settling and then frames, spontaneous and, for the typed
   3D model, driven: compiled without the contraction into fused multiply-adds, on either step, to
   the bit at every frame and in the final state; compiled with it, as every call's kernel is, within
   1e-4 (`tests/test_fused_kernel.py::test_the_plain_step_is_the_steppings`,
@@ -932,8 +934,8 @@ today's computed while it was there:
   fuser computes it as the square of a square, where the printer writes `powf`, as torch's own
   kernels compute it, and the two round apart in the last place. Measured on the drift −x + 0.1 x⁴,
   99.92 % of the frames were equal to the bit, the largest difference 1.5e-8, while the powers 2, 3,
-  5, −2, 0.5, −0.5, 2.5 and 2.0000000001 were all equal to the bit. No shipped model has a power of
-  4.
+  5, −2, 0.5, −0.5, 2.5 and 2.0000000001 were all equal to the bit. The typed 3D model has no power
+  of 4.
 - **The drive's phase, formed exactly.** Today's tone is built in single precision on the clock's
   single-precision times (`drives.carrier`, through `forcing.build_nondim_force_tensor`), and its
   phase drifts as the time grows: over a recording of 60 s at 226 Hz, at a time scale of 3.55 ms
@@ -1013,8 +1015,8 @@ today's computed while it was there:
   as the product for a contiguous base, which is what the card computes whatever the layout and
   what the printer writes, but as the power of the double exponent for a strided one, which is not
   a number at a negative base. So the earlier simulator on the processor gave NaN there, where the
-  fused simulator, on the card and on the processor, gives the product. No shipped model has such
-  an exponent.
+  fused simulator, on the card and on the processor, gives the product. The typed 3D model has no such
+  exponent.
 
 ## The statistic sets
 
@@ -1024,7 +1026,7 @@ each recording (`core.SBI.statistic_sets`, the generic set's code in `core.SBI.g
 they are computed is under
 [The hybrid representation](architecture.md#the-hybrid-representation) in Architecture). A set is
 chosen whole, or some of its numbers by name or by group, and a flag comes with the numbers it marks,
-so that no number is read without the flag that says whether it is a measurement. Three sets ship,
+so that no number is read without the flag that says whether it is a measurement. PRISM has three sets,
 two read on each variable's recording and one on each pair of a recording's variables; the command
 line's [sets train](command-line.md#sets-train) chooses them with `--set`, and the window's step 1,
 Model and options, under "Rarely changed".
@@ -2046,8 +2048,8 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   Every one lies inside the family, so that no check refuses it. Where the family holds no such set,
   the nearest it holds is taken: a family that is always driven gives two recordings under one drive in
   place of the spontaneous pair. For the development experiment they are two recordings of 10 s, two
-  spontaneous and two driven at 31.64 Hz, and 32 recordings under 12 drives, the hair bundle's three
-  shipped files. Where the family draws fewer drives a set than the model has, some drive may be in
+  spontaneous and two driven at 31.64 Hz, and 32 recordings under 12 drives, which the hair bundle's three
+  files of those names hold. Where the family draws fewer drives a set than the model has, some drive may be in
   none of the three: the rule's last line, its record and the Checks step then say that the posterior
   was never checked on recordings driven on it. A set of the same recordings as an earlier one is
   checked once: with a usual set of two spontaneous recordings, `bench` is the pair again, and passes
@@ -2073,8 +2075,8 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   parameter at every level, the predictive check passes, and, where the floor is judged, it holds.
 - **Every subset.** A posterior of several variables is read in the field on recordings of whichever
   of them a bench records, so it is checked at each design with each subset of its variables its
-  training drew: the whole set first, then fewer (x and p, then x alone, for the shipped twins, whose
-  family keeps x in every design and p in half). A design passes only when it passes with every
+  training drew: the whole set first, then fewer (x and p, then x alone, for the hair bundle's twins,
+  whose family keeps x in every design and p in half). A design passes only when it passes with every
   subset, and where its narrowing is judged, with each; the entry of the design reads as the
   subset that decides it, the first that fails, else the whole set, and lists every subset's own. A
   posterior of one variable has one subset, its own, and is judged as it always was.

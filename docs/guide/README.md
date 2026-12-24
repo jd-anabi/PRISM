@@ -1,6 +1,6 @@
 # The PRISM guide
 
-Checked against commit 7a23f43f.
+Checked against commit 752323ee.
 
 This guide explains how to use PRISM, how to run it at full size, and how it is built. Each fact is
 written once, on the page it belongs to; the reading paths below take each kind of reader through the
@@ -18,8 +18,10 @@ to a small drive depart from the equilibrium fluctuation-dissipation relation), 
 model to a Hopf normal form, and showed a live simulation. Those three were taken out on 12 November
 2026, so that PRISM does parameter inference and nothing else; git history keeps them.
 
-No model is built in: every model is a model of your own, defined in its model file, the typed 3D
-hair-bundle model that ships with PRISM among them, and a user can define more.
+No model is built in, and none ships with PRISM: it opens empty, and every model is a model of your own,
+typed into the window or imported from a folder you kept. The hair bundle this guide's examples and
+measurements are of is such a model ([The typed 3D hair-bundle
+model](recordings.md#the-typed-3d-hair-bundle-model)).
 
 ## Two front ends
 
@@ -85,8 +87,8 @@ You decide the science and run the full-size training.
 
 You have recordings of a hair bundle and want to know what they say about its parameters.
 
-1. [Getting started](getting-started.md): launching PRISM, where its inputs and records live, and a
-   first run in each front end.
+1. [Getting started](getting-started.md): launching PRISM, from an empty PRISM to a first result, where
+   its inputs and records live, and how to keep a copy of your models.
 2. [Bringing recordings](recordings.md), read in order: the input files, among them the run plans
    that fill every step's settings in one press, what a bench recording must be, and the
    experiment, which says what is recorded of a model of your own and how, typed on a page of the
