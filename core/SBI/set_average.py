@@ -884,8 +884,8 @@ def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=None
         raise Refusal(f"The count of trainings is a whole number from 1 to {MAX_MEMBERS}; got {trainings!r}.",
                       field="trainings")
     trainings = int(trainings)
-    set_models.refuse_a_file_changed(cfg.model)
     named_device(device)                        # before the experiment is read; what the device has to be is the trainer's
+    set_models.refuse_a_file_changed(cfg.model)
     cfg = cfg.at_frame_interval(experiment.frame_interval)
     set_models.refuse_mixed_units(cfg.model, experiment)
     check_if_name_taken(if_name_taken)
