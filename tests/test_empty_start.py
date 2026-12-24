@@ -9,7 +9,7 @@ WHAT THESE LOCK DOWN.
     * Records says what it will hold, and Help where to begin, whether or not there is a model;
     * from nothing to the start of a training by keys alone;
     * a model deleted or changed while a prior or a posterior made with it is in use is said on every step before a press,
-      with the record and what differs, and choosing another, or giving the model back what it said, lifts it; so are the
+      with the record and what differs, and choosing another, or changing the model back to what it was, lifts it; so are the
       units of its file, which applying the first step again takes;
     * a plan that names no experiment is held to the one the model's list opens on;
     * the sets of recordings a check is read at are called sets in every word of the window;
@@ -514,7 +514,8 @@ def test_the_models_folder_itself_refused_a_file_in_its_place_or_a_folder_just_g
 
 def test_the_last_model_deleted_brings_the_empty_home(empty, monkeypatch):
     """The last model deleted from its row: Home is the empty one again, and lists the records that stay, not that there are
-    none; the steps that would go on with the model say it is gone, and Records opens its record."""
+    none; Home and the steps that would go on with the model say it is gone, and Records opens the prior made with it, which
+    names the model and what it was made from."""
     used = typed_models._in_use(typed_models._saved("ONLYONE"), typed_models._experiment("ONLYONE"))
     window, models = used.window, used.window.part("models")
     assert not _home(window).is_empty()
@@ -545,6 +546,9 @@ def test_the_last_model_deleted_brings_the_empty_home(empty, monkeypatch):
     records.refresh()
     assert records.status.text() != NONE_YET["prior"] and records.table.topLevelItemCount() >= 1
     assert "can be read here without its model" in records.detail.placeholderText() and not records.detail.toPlainText()
+    records.table.setCurrentItem(records.table.topLevelItem(0))
+    told = records.detail.toPlainText()
+    assert "ONLYONE" in told and "ONLYONE.json" in told and "default.json" in told, told
 
 
 def test_home_offers_an_experiment_to_a_model_that_has_none(empty):
@@ -663,8 +667,17 @@ def test_from_nothing_to_the_start_of_a_training(empty, monkeypatch):
         press(window, "Space")
         assert registry.user_model_names() == ["BYKEYS"], _words(builder)
         forget_asked()
-        assert models.open_experiment("BYKEYS", "")
+        builder.back_button.setFocus()
+        press(window, "Space")
+        assert models.current_page() == "list"
+        next(button for button in models.findChildren(QAbstractButton)
+             if button.accessibleName() == "Open the experiments of BYKEYS").setFocus()
+        press(window, "Space")
         page = models.experiment
+        assert models.current_page() == "experiment", _words(models)
+        page.new_button.setFocus()
+        press(window, "Space")
+        assert page.draft.original is None and page.draft.model == "BYKEYS"
         page.name_edit.setFocus()
         page.name_edit.selectAll()
         QTest.keyClicks(page.name_edit, "firstset")
@@ -727,12 +740,16 @@ def test_every_part_opens_with_no_models_folder(empty, folder):
         (empty / "torn").mkdir(parents=True)
         (empty / "torn" / "TORN.json").write_text("{", encoding="utf-8")
         registry.load_user_models()
-    window = build_window()
+    def stands() -> "list | None":
+        return sorted((str(path), path.stat().st_size, path.stat().st_mtime_ns) for path in empty.rglob("*")) if (
+            empty.exists()) else None
+
+    before, window = stands(), build_window()
     for part, page in (("home", None), *(("inference", step) for step in STEPS), ("records", None), ("models", "list"),
                        ("models", "builder"), ("models", "experiment"), ("settings", None), ("help", None)):
         window.go_to(part, page) if page else window.go_to(part)
         assert window.current_place()[0] == part, (part, page)
-    assert all_asked() == [] and (folder == "unreadable" or not empty.exists())
+    assert all_asked() == [] and stands() == before and (before is None) == (folder == "none")
 
 
 def test_records_and_help_say_what_they_are_for_before_there_is_anything(empty):
@@ -749,7 +766,7 @@ def test_records_and_help_say_what_they_are_for_before_there_is_anything(empty):
     text = window.part("help").viewer.toPlainText()
     assert text.startswith("Where to begin") and "PRISM comes with no model" in text
     assert "a record can be read there without its model" in text
-    for word in ("SbiSession", "InferenceScreen", "tsnpe_obs", "n_samples", "sweep_iters", "bounds_source"):
+    for word in ("SbiSession", "InferenceScreen", "tsnpe_obs", "n_samples", "sweep_iters", "bounds_source", "n_components"):
         assert word not in text, word
     for label in ("Experiment for training", "Statistic sets", "Bounds file, chosen or typed"):
         assert label in text, label
@@ -759,8 +776,8 @@ def test_records_and_help_say_what_they_are_for_before_there_is_anything(empty):
 def test_a_changed_model_is_said_on_every_step_before_a_press(empty):
     """A model saved again with other equations while a prior and a posterior made with it are in use: steps 2 and 3 say it of
     their own record and can start; step 4 and the steps after it cannot, name the posterior and what differs; the way on
-    from steps 2 and 3 is gone, Home does not offer to go on, and the rail marks the step. The model given back what it
-    said lifts it all."""
+    from steps 2 and 3 is gone, Home does not offer to go on, and the rail marks the step. The model changed back
+    to what it was lifts it all."""
     from core.artifacts.store import Loaded
     model = typed_models._saved("CHANGES")
     used = typed_models._in_use(model, typed_models._experiment(model))

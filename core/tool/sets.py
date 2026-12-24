@@ -215,7 +215,7 @@ def value_flag(p, leaf, *flags, help, **kw):
 
 
 # ── what a flag gives ────────────────────────────────────────────────────────────────────────────────────────────────
-def experiment_name(name: str, flag: str = "--experiment", example: str = "development") -> str:
+def experiment_name(name: str, flag: str = "--experiment", example: str = "default") -> str:
     """``flag``'s name of an experiment: its name, or the bench folder's name, a slash and its name, for one of the
     model's bench experiments (a backslash read as the slash), given back with the slash; a usage error for a name that
     is empty or holds any other folder."""
@@ -863,7 +863,7 @@ def _register_smoke(modes) -> None:
                 help="the model's bounds file, which its prior is built over; needed, with --model and --experiment")
     value_flag(smoke, _SMOKE, "--experiment", default=None, metavar="NAME",
                 help=f"the experiment to train for; needed, with --model and --bounds, by its name: {NAMED}; the checks "
-                     f"and the inferences are at the pair and the usual set made from it")
+                     f"and the inferences are at spontaneous-pair and bench, both made from it")
     value_flag(smoke, _SMOKE, "--device", choices=("auto", "cpu", "cuda"), default="auto",
                 help="auto picks the card when CUDA is present with compute capability 8.0 or above, and cuda "
                      "requires it; the card test runs on the card alone, so any other device is refused")

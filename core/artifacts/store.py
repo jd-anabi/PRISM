@@ -500,7 +500,8 @@ class ArtifactWriter:
                 # caller's code and not at this module.
                 stacklevel=6)
         if unwritten:
-            warnings.warn(f"{self.kind} artifact {self.id}: {copies.unwritten_said(unwritten)}", stacklevel=6)
+            warnings.warn(f"the {self.kind} record {self.name or self.id}: {copies.unwritten_said(unwritten)}",
+                          stacklevel=6)
         return inputs, kept
 
     def _manifest_dict(self) -> dict:

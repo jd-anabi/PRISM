@@ -1251,7 +1251,7 @@ last two stages are left out, and a line says so.
 
 - `--model NAME` — the model of your own to run on; needed, with `--bounds` and `--experiment`.
 - `--bounds PATH` — the model's bounds file, which its prior is built over; needed, with `--model` and `--experiment`.
-- `--experiment NAME` — the experiment to train for; needed, with `--model` and `--bounds`; the checks and the inferences are at the pair and the usual set made from it.
+- `--experiment NAME` — the experiment to train for; needed, with `--model` and `--bounds`; the checks and the inferences are at spontaneous-pair and bench, both made from it.
 - `--device auto|cpu|cuda` — `auto` picks the card as [Configuration flags](#configuration-flags) says; the card test runs on the card alone, so any other device is refused (default auto).
 - `--seed N` — the seed of the first stage; each stage after it draws from the next, so that no stage draws what another drew (default 0).
 - `--store-root PATH` — the store the card test writes, the recordings it simulates in a folder of their own inside it (default a fresh temporary directory, left on disk).

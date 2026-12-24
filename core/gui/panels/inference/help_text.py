@@ -57,9 +57,9 @@ HELP = {
                    "what 'stable' MEANS, so it changes the prior's support and not just how long the "
                    "sweep takes — a longer screen rejects slow instabilities a short one accepts.",
     "cluster_size": "HDBSCAN's floor on what counts as an ISLAND of stable parameters. Its label "
-                    "count is handed straight to the GMM's n_components, so this sets how many "
-                    "MODES the prior has — a different component count is a different prior, not "
-                    "a faster one.",
+                    "count is the number of components the GMM is fitted with, so this sets how "
+                    "many MODES the prior has — a different component count is a different prior, "
+                    "not a faster one.",
     "cluster_samples": "How conservative HDBSCAN's density estimate is. Higher declares more "
                        "points NOISE and so changes how many clusters it finds. The cluster labels "
                        "set only the GMM's component count: the GMM is then fitted to EVERY "

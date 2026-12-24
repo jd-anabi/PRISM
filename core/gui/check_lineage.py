@@ -36,7 +36,7 @@ EARLIER_WORDS = {"Passed": "passed", "Failed": "failed", "Look closer": "needed 
 #: and, for a design not run yet, of the newest reading of its name that is not of its recordings now, or that does not
 #: tell which it was of.
 READ_THERE_TEXT = "Read at '{}', whose recordings are the same."
-OTHER_RECORDINGS_TEXT = "A reading of {} was made at other recordings than this set's now: {}."
+OTHER_RECORDINGS_TEXT = "A reading of {} was made at other recordings than this set holds now: {}."
 RECORDINGS_UNKNOWN_TEXT = ("A reading of {} does not count: its record does not tell which recordings it was read at, "
                            "so it cannot be compared with this set.")
 

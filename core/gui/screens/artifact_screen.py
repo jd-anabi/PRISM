@@ -66,8 +66,8 @@ NONE_YET = {
     "fit": "No unfinished trainings: one that stops partway is kept here until it is resumed or deleted.",
 }
 WHAT_RECORDS_HOLD = ("Records keeps each prior, training, check and inference as it ends, with a copy of the files it was "
-                     "made from: the model's, its ranges, its units and its experiment. Choose one to read what it was "
-                     "made with and what it found. It can be read here without its model.")
+                     "made from: its model file, bounds file, units file and experiment. Choose one to read what it was made "
+                     "with and what it found. It can be read here without its model.")
 
 # The tail of a run's records the pane shows. A ceiling, not a budget: a training run's log is
 # unbounded and the pane is a text box.

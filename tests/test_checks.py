@@ -1013,7 +1013,7 @@ def test_a_pass_counts_only_at_the_recordings_a_design_holds_now(tmp_path, monke
                 assert said["said"] == [f"Information. It passed the pass rule at all 3 sets, read last on {_DAY}."]
                 continue
             assert said["lines"]["largest"] == (
-                f"Not run yet. A reading of {_DAY} was made at other recordings than this set's now: 32 recordings "
+                f"Not run yet. A reading of {_DAY} was made at other recordings than this set holds now: 32 recordings "
                 "of 10 s, 8 spontaneous and 24 driven.")
             assert "32 recordings of 60 s" in block.about.plain_text()
             assert not block.decided and block.button.text() == "Run at this set"
