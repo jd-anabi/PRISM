@@ -760,15 +760,18 @@ def test_step_1_offers_both_ways_and_the_steps_after_say_they_need_a_model(empty
 
 @pytest.mark.parametrize("driven", [True, False], ids=["a drive", "no drive"])
 def test_step_5_asks_for_the_drives_phase_only_of_a_model_that_has_one(empty, driven):
-    """With no model applied, step 5 reads its drives from the model step 1 opens on: with none, the row of the drive's
-    phase is off the page from its first showing."""
-    _model(rate="mu*x - x^3 + F" if driven else "mu*x - x^3", driven=driven)
+    """With no model applied, step 5 reads its drives from the model step 1 opens on, one that came while PRISM was open
+    too: with none, the row of the drive's phase is off the page, and there with one."""
     window = build_window()
     page = window.part("inference").infer_panel
+    row = page.form.rows["drive_phase"]
     page.modes.set_value("recordings")
+    row.set_shown(not driven)                  # as the page stood before the model came
+    _model(rate="mu*x - x^3 + F" if driven else "mu*x - x^3", driven=driven)
+    window._on_user_models_changed()
     window.go_to("inference", "infer")
     page.read_facts()
-    assert page.form.rows["drive_phase"].is_shown() is driven
+    assert row.is_shown() is driven
 
 
 def test_the_rough_reports_page_closes_as_the_last_model_goes(empty, monkeypatch, tmp_path):
