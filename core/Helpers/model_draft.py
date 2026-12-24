@@ -1062,7 +1062,14 @@ def read_draft(draft: Draft) -> Reading:
 def _judge(draft: Draft) -> tuple[Reading, dict]:
     """The reading of ``draft``, and how it is saved: what the store is told beside the document; or, for ranges that are
     added alone, the one file, (path, text), as ``alone``; or ``nothing``, for a model in which nothing was typed and whose
-    ranges stand in a file that is not written over."""
+    ranges stand in a file that is not written over. Of a model whose file is gone, and which has another name now, no file is
+    left to copy: it is read, and saved, as one typed anew, which is said."""
+    if draft.original is not None and str(draft.name).strip() and not _same_model(draft) and not _there(draft.original):
+        reading, how = _judge(replace(draft, original=None, opened=None, used=()))
+        said = Line("warn", f"{draft.original} is no longer in PRISM, so this is saved as a new model: its experiments, cells "
+                            f"and plans do not come with it.", of_save=True)
+        return replace(reading, lines=_ordered([*reading.lines, said]), filled=replace(
+            reading.filled, original=draft.original, opened=draft.opened, used=draft.used)), how
     draft = copy.deepcopy(draft)
     name, lines = _judge_name(draft)
     adds_ranges = _adds_ranges(draft)
@@ -1214,6 +1221,11 @@ def ranges_trouble(model: str, ranges: str) -> str:
     return f"{taken} is there already. Give these ranges another name." if taken else ""
 
 
+def _there(model: str) -> bool:
+    """Whether the file of ``model`` stands where a model's file does, one that another program holds too."""
+    return Path(config.model_file(model)).exists()
+
+
 def _files_otherwise(draft: Draft) -> str:
     """Why the files the draft was opened from, the model file and the bounds file of the ranges shown, are not what a save
     can go by: one has changed since, is gone, or cannot be read; "" when both are what they were."""
@@ -1229,6 +1241,9 @@ def _files_otherwise(draft: Draft) -> str:
                 raise FileNotFoundError
             how = "" if _digest(path) == digest else "has changed"
         except FileNotFoundError:
+            if not _there(name):
+                return (f"The file of {name} is gone since it was opened here, so nothing is saved. Import {name} again, "
+                        f"under Your own models, or give this model another name to save it as a new one.")
             how = "is gone"
         except Refusal:                                         # a second file of the name came since
             how = "has changed"

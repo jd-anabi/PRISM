@@ -546,11 +546,11 @@ def test_a_model_whose_units_name_no_force_keeps_its_own_words(models):
     assert Draft().units == ("nm", "ms", "pN")
 
 
-@pytest.mark.parametrize("how", ["changed", "gone"])
-@pytest.mark.parametrize("copies", [False, True], ids=["saved", "copied"])
+@pytest.mark.parametrize("how, copies", [("changed", False), ("changed", True), ("gone", False)],
+                         ids=["changed, saved", "changed, copied", "gone, saved"])
 def test_a_save_is_refused_once_the_model_file_is_not_the_one_opened(how, copies, models):
     """The page holds what it opened: once the model's file has changed since, or gone, a save changes nothing and says
-    so, under the model."""
+    so, under the model, and of one that is gone what can be done."""
     name = save_draft(_typed())
     draft = open_draft(name)
     draft.name = "ANOTHER" if copies else draft.name
@@ -563,9 +563,35 @@ def test_a_save_is_refused_once_the_model_file_is_not_the_one_opened(how, copies
     before = _held(models)
     lines = [line for line in read_draft(draft).lines if line.kind == "err"]
     assert [line.field for line in lines] == ["model"] and how in lines[0].sentence, lines
+    assert how == "changed" or lines[0].sentence == (
+        f"The file of {name} is gone since it was opened here, so nothing is saved. Import {name} again, under Your own "
+        f"models, or give this model another name to save it as a new one."), lines
     with pytest.raises(Refusal) as refused:
         save_draft(draft)
     assert refused.value.field == "model" and _held(models) == before
+
+
+def test_a_model_deleted_while_it_is_changed_is_saved_under_another_name(models):
+    """A model is changed on its page and its whole folder goes meanwhile: under another name the page's model is saved as a
+    new one, with what was typed and an experiment to begin with, and the page says that the other files do not come. With
+    the folder back, the page is of that model again, and a save under the other name is a copy of it."""
+    name = save_draft(_typed())
+    draft = open_draft(name)
+    draft.variables = [_variable(drift="mu*x")]
+    folder, kept = config.model_folder(name), models.parent / "kept"
+    shutil.move(str(folder), str(kept))
+    draft.name = "ANOTHER"
+    reading = _sound(draft)
+    assert (f"{name} is no longer in PRISM, so this is saved as a new model: its experiments, cells and plans do not come with "
+            f"it.") in _said(reading, "warn")
+    assert reading.filled.original == name and reading.filled.opened is not None
+    shutil.move(str(kept), str(folder))
+    assert f"a copy of {name}" in _said(_sound(draft), "ok") and "no longer in PRISM" not in _said(read_draft(draft))
+    shutil.move(str(folder), str(kept))
+    assert save_draft(draft) == "ANOTHER" and not folder.exists()
+    held = open_draft("ANOTHER")
+    assert [one["drift"] for one in held.variables] == ["mu*x"]
+    assert (config.experiments_folder("ANOTHER") / "default.json").is_file()
 
 
 def _locked(monkeypatch, path) -> None:

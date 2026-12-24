@@ -961,6 +961,9 @@ def _judge(draft: ExperimentDraft) -> Reading:
         return Reading(_ordered([*_attention(filled, stays), *notes]), filled, experiment=held, unit=unit, stays=stays,
                        can_copy=can_copy)
     lines = _judge_name(draft, changed)
+    if not Path(config.model_file(draft.model)).is_file():
+        lines.append(_error(f"The model {draft.model} is no longer in PRISM, so nothing can be saved: import it again, under "
+                            f"Your own models. What is typed here stays.", "name"))
     if not _above(draft.interval):
         lines.append(_error("Type the time between two frames, above 0 ms.", "interval"))
     lines += [*_judge_what_is_recorded(draft), *_judge_usual(draft)]

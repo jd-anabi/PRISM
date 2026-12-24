@@ -1064,6 +1064,25 @@ def test_a_new_one_of_a_model_that_is_gone_is_said_and_the_page_stays(page, mode
     assert page.name_edit.text() == "typed" and page.draft.model == model
 
 
+def test_an_experiment_of_a_model_that_is_gone_says_so_before_the_save(page, models):
+    """What is typed for a model that is deleted meanwhile cannot be saved: "Before you save" says so, and how it can be, in
+    the place of what a save writes, and what is typed stays. With the model back it can be saved."""
+    model = two_drives_model("N")
+    page.begin(model)
+    _usual(page)
+    assert "A save writes experiments/typedone.json." in _said(page, "fine")
+    folder, kept = config.model_folder(model), models.parent / "kept"
+    shutil.move(str(folder), str(kept))
+    page.read_now()
+    said = (f"The model {model} is no longer in PRISM, so nothing can be saved: import it again, under Your own models. What is "
+            f"typed here stays.")
+    assert said in _said(page, "err") and "A save writes" not in _said(page), _said(page)
+    assert page.name_edit.text() == "typedone"
+    shutil.move(str(kept), str(folder))
+    page.read_now()
+    assert not _said(page, "err") and "A save writes experiments/typedone.json." in _said(page, "fine")
+
+
 def test_one_that_cannot_be_opened_is_said_and_the_page_stays(page):
     _file("broken").write_text("{", encoding="utf-8")
     page.load(HAIR, "development")
