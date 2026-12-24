@@ -1236,6 +1236,13 @@ CHECK_THIS_WORDS = "Check this posterior"
 SAME_OBSERVATION_WORDS = "Run inference on the same observation"
 #: What a kept narrowing round's Resume does, as the step's list of kept rounds says it beneath them.
 ROUND_RESUME_TEXT = "Resume trains on in the region it was drawn in; the region is never drawn again."
+#: The question before a round of a posterior that a round narrowed already goes on after a reopening, which reads that
+#: posterior again: its title, its sentence, what it says beneath, and the answer that goes on.
+ROUND_ON_NARROWED_TITLE = "Go on from a narrowed posterior?"
+ROUND_ON_NARROWED_TEXT = ("This round narrows {} further, which was itself narrowed around {} and is valid only near that "
+                          "observation.")
+ROUND_ON_NARROWED_THEN = "If you go on, the round's record says that you accepted this."
+GO_ON_WORDS = "Go on"
 
 
 def round_uses(posterior: str, prior: str, observation: str, body) -> str:

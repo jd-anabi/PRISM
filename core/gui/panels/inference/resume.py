@@ -8,9 +8,9 @@ since the trainer compares them with its record. A kept narrowing round is resum
 step, in the region its rows were drawn in (``set_round_problems``, ``set_round_resume_call``). An average begun and not
 finished is continued after its last finished training the same way (``continue_problems``, ``set_continue_call``), by
 one press on its own step's list (``continue_an_average``). The posterior a round narrows and the observation it
-trains around are handed to its run by their ids and read whole there, as it begins (``round_records``): the window's
-thread reads their records' manifests alone. A kept training of the earlier design is offered by no step: Records lists
-it and deletes it.
+trains around are handed to its run by their ids and read whole there, as it begins (``round_records``), a posterior
+that a round narrowed already with the consent asked for at the press: the window's thread reads their records'
+manifests alone. A kept training of the earlier design is offered by no step: Records lists it and deletes it.
 """
 import hashlib
 import os
@@ -597,20 +597,51 @@ def continue_problems(manifest, *, draft, prior, store, cfg=None) -> tuple[str, 
     return tuple(found) + changed
 
 
-def round_records(store, cfg, posterior_ref: str, observation_ref: str, *, field: str) -> tuple:
+def round_records(page, store, cfg, posterior_ref: str, observation_ref: str, *, field: str) -> "tuple | None":
     """The posterior a round narrows and the observation it trains around, as its run is handed them: each by its id,
     its record's manifest read now, for the words that name it, and read whole on the run's own thread as the run
     begins (``ReadInTheRun``), as the set path reads it, a failure to read it refused under ``field``, the kept round or
-    the training continued after, so that its row says it. Raises what the store raises for a record not there."""
+    the training continued after, so that its row says it. A posterior that a round narrowed already is read only with
+    the consent to read it, asked for here over ``page``, "Cancel" preselected, as step 3 asks before it loads one; the
+    consent holds for this run alone. None when it is not given. Raises what the store raises for a record not there."""
     from functools import partial
+    from core.artifacts import Accept
     from core.SBI import set_inference, set_records
+    from ... import set_readings
     from ...worker import ReadInTheRun
-    parent = ReadInTheRun("posterior", posterior_ref, partial(set_records.load_set_posterior, store, cfg, posterior_ref),
-                          manifest=store.get("posterior", posterior_ref), field=field)
+    narrowed, around = store.get("posterior", posterior_ref), store.get("observation", observation_ref)
+    consent = {}
+    if set_readings.is_narrowed(narrowed):
+        if not _go_on_from_a_narrowed_one(page, store, narrowed):
+            return None
+        consent = {"accept": Accept(truncated=True)}
+    parent = ReadInTheRun("posterior", posterior_ref,
+                          partial(set_records.load_set_posterior, store, cfg, posterior_ref, **consent),
+                          manifest=narrowed, field=field)
     observation = ReadInTheRun("observation", observation_ref,
                                partial(set_inference.load_set_observation, store, cfg, observation_ref),
-                               manifest=store.get("observation", observation_ref), field=field)
+                               manifest=around, field=field)
     return parent, observation
+
+
+def _go_on_from_a_narrowed_one(page, store, manifest) -> bool:
+    """The question before a round reads the narrowed posterior of ``manifest`` again, naming it and the observation it was
+    narrowed around; True to go on."""
+    from types import SimpleNamespace
+    from ... import record_words
+    from ...step_facts import (CANCEL, GO_ON_WORDS, NO_OBSERVATION_WORDS, OBSERVATION_WORDS, ROUND_ON_NARROWED_TEXT,
+                               ROUND_ON_NARROWED_THEN, ROUND_ON_NARROWED_TITLE)
+    from ...widgets.ask import ask
+
+    def label(one) -> str:
+        return record_words.label_of(SimpleNamespace(kind=one.kind, name=one.name, manifest=one))
+
+    try:
+        around = OBSERVATION_WORDS.format(label(store.get("observation", manifest.parents["observation"])))
+    except Exception:                    # noqa: BLE001 -- a record no longer in Records is said so
+        around = NO_OBSERVATION_WORDS
+    return ask(page, ROUND_ON_NARROWED_TITLE, ROUND_ON_NARROWED_TEXT.format(label(manifest), around), CANCEL, GO_ON_WORDS,
+               beneath=ROUND_ON_NARROWED_THEN)
 
 
 def continue_an_average(page, ident: str, *, cfg, prior, round_with=None, otherwise=None) -> bool:
@@ -644,15 +675,18 @@ def continue_an_average(page, ident: str, *, cfg, prior, round_with=None, otherw
     if problems:
         page.say_on_row(ident, " ".join(problems))
         return False
-    page._last_resumed = ident
     if not rounds:
+        page._last_resumed = ident
         return otherwise(manifest)
     try:
         parents = manifest.parents or {}
-        parent, observation = round_records(store, cfg, parents["parent_posterior"], parents["observation"],
-                                            field="continue_after")
+        records = round_records(page, store, cfg, parents["parent_posterior"], parents["observation"],
+                                field="continue_after")
     except Exception as error:           # noqa: BLE001 -- a record not there is said on the row
         page.say_on_row(ident, str(getattr(error, "message", None) or error))
         return False
-    return round_with(parent, observation, {"seed": None, "device": "cuda", "if_name_taken": "unnamed",
+    if records is None:
+        return False
+    page._last_resumed = ident
+    return round_with(*records, {"seed": None, "device": "cuda", "if_name_taken": "unnamed",
                                             **set_continue_call(manifest, "round")})

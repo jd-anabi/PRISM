@@ -450,10 +450,10 @@ class TSNPEPanel(StepPage):
     def resume_set(self, kept, name: str = "") -> bool:
         """Resume the kept set narrowing round ``kept`` with the configuration and the prior steps 1 and 2 hold: the
         posterior it narrows and the observation it trains around handed by the ids its record names and read in the run
-        (``resume.round_records``), and the round handed the level and the directions of the region its rows were drawn
-        in, its own seed and the sizes its record holds, and a name only when one was asked for. A record no longer
-        there is said on its row at the press, and one that cannot be read, in the run, is said there too. True when its
-        run was started."""
+        (``resume.round_records``, which asks first when that posterior was narrowed itself), and the round handed the
+        level and the directions of the region its rows were drawn in, its own seed and the sizes its record holds, and
+        a name only when one was asked for. A record no longer there is said on its row at the press, and one that
+        cannot be read, in the run, is said there too. True when its run was started."""
         cfg, prior, _posterior = self._held()
         if cfg is None or prior is None or controller().is_live():
             return False
@@ -461,11 +461,14 @@ class TSNPEPanel(StepPage):
         store = default_store()
         parents = getattr(kept, "parents", None) or {}
         try:
-            parent, observation = resume.round_records(store, cfg, parents["parent_posterior"], parents["observation"],
-                                                       field="resume_fit")
+            records = resume.round_records(self, store, cfg, parents["parent_posterior"], parents["observation"],
+                                           field="resume_fit")
         except Exception as error:           # noqa: BLE001 -- a record not there is said on the row
             self.say_on_row(kept.id, str(getattr(error, "message", None) or error))
             return False
+        if records is None:
+            return False
+        parent, observation = records
         call = resume.set_round_resume_call(kept)
         if name:
             call["name"] = name
