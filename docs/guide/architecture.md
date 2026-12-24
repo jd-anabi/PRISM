@@ -400,8 +400,8 @@ when it holds nothing but a docstring.
   read as its calibration reads it, through `set_calibration.simulated_observations`,
   `read_observations` and `ranked_results` at the calibration's own check name, seed and sizes, so
   that each parameter's narrowing and coverage are the calibration's to the bit; a subset its
-  training never drew (`experiments.drawn_subsets`; a narrowed posterior's round drew the whole set
-  alone) is listed not readable and nothing is simulated for it. The ranking shows every batch of
+  training never drew (`experiments.drawn_subsets`; a narrowed posterior's round drew its
+  observation's variables alone) is listed not readable and nothing is simulated for it. The ranking shows every batch of
   draws to a hook (`ranked`'s `each`), which gathers each observation's draws' mean and covariance in
   the identifiability report's coordinates (`Moments`); their mean covariance against the covariance
   of 65,536 truths drawn as the observations are gives the principal directions, and that covariance
@@ -415,7 +415,7 @@ when it holds nothing but a docstring.
   (`drawn_share`; a narrowed posterior's share is its round's, 1). Given a threshold, the claims that
   a variable is needed for a parameter, and the variables and parameters that cannot be judged, are
   pure functions of the narrowings (`needed_claims`, `confirmations`; a narrowed posterior, read with
-  its whole set alone, makes none), each claim read
+  its round's variables alone, makes none), each claim read
   again with a posterior trained without that variable, from the same prior and on the posterior's
   experiment with that variable alone taken out, checked before anything is simulated. The record
   names each confirming posterior among its parents, and writes its limits word for word (`LIMITS`).

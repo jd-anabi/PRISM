@@ -152,8 +152,8 @@ def _register_report(modes) -> None:
     sets.value_flag(reported, _REPORT, "--threshold", type=float, default=None, metavar="X",
                     help="the narrowing, the posterior's spread over the prior's, at which a variable is claimed "
                          "needed for a parameter: when some design and subset holding it reach X or below and none "
-                         "lacking it does; above 0 and at most 1. A narrowed posterior, read with its whole set "
-                         "alone, makes no claim")
+                         "lacking it does; above 0 and at most 1. A narrowed posterior, read with its round's "
+                         "variables alone, makes no claim")
     sets.value_flag(reported, _REPORT, "--confirm", action="append", default=None, metavar="REF",
                     help="a set posterior trained without one variable, from the same prior, on the posterior's "
                          "experiment with that variable taken out: its name, or its id; the claims on that variable "

@@ -626,9 +626,9 @@ def test_a_narrowed_posterior_of_several_variables_reads_its_rounds_variables_al
                                                                                     other):
     """A posterior of x and p narrowed around an observation of x alone reads recordings of x alone, and one narrowed
     around an observation of both reads both: its round's own recordings are read, and recordings of the other
-    variables at the same design are refused whatever is accepted, under the key another design is refused under, naming
-    the variables of both: the recordings of an inference, the design of a check, and the observation of a predictive
-    check and of a further round."""
+    variables at the same design are refused whatever is accepted, naming the variables of both, under what is to be
+    changed: the variables named for an inference or a check, and the observation of a predictive check and of a further
+    round, which records its own."""
     narrowed, said = narrowed_two[which], {"alone": "x alone", "both": "x and p"}
     given = held_two.given[which]
     inference = set_inference.infer_sets(cfg, narrowed, held_two.experiment, given, variables=_RECORDS[which],
@@ -638,11 +638,11 @@ def test_a_narrowed_posterior_of_several_variables_reads_its_rounds_variables_al
     with pytest.raises(Refusal) as refused:
         set_inference.infer_sets(cfg, narrowed, held_two.experiment, held_two.given[other],
                                  variables=_RECORDS[other], n_samples=4, store=held_two.store, accept=anything)
-    _said_of_other_variables(refused, "recordings", said[which], said[other])
+    _said_of_other_variables(refused, "variables", said[which], said[other])
     design = _design(held_two.experiment, (None, 1.0), ("tone", 1.0))
     with pytest.raises(Refusal) as refused:
         set_calibration.design_of(cfg, narrowed, design, variables=_RECORDS[other])
-    _said_of_other_variables(refused, "design", said[which], said[other])
+    _said_of_other_variables(refused, "variables", said[which], said[other])
     with pytest.raises(Refusal) as refused:
         set_predictive.predictive_check_sets(cfg, narrowed, observation=held_two.observation[other],
                                              store=held_two.store, seed=1, accept=anything)
@@ -1825,4 +1825,4 @@ def test_a_round_of_x_alone_of_an_average_of_two_variables_resumed_on_the_card(c
     assert set_calibration.design_of(card, loaded, held.design).kept.tolist() == [[True, False]]
     with pytest.raises(Refusal) as refused:
         set_calibration.design_of(card, loaded, held.design, variables=("x", "p"))
-    _said_of_other_variables(refused, "design", "x alone", "x and p")
+    _said_of_other_variables(refused, "variables", "x alone", "x and p")

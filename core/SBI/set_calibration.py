@@ -230,7 +230,8 @@ def design_of(cfg, posterior, experiment, *, variables=None) -> Designs:
                                else set_inference.condition_record(conditions[recording.condition])),
                  "frames": int(count)} for recording, count in zip(experiment.recordings, frames)]
         set_inference.refuse_another_design(posterior, held, labels, field="design",
-                                            variables=experiments.subset_of(experiment, variables))
+                                            variables=experiments.subset_of(experiment, variables),
+                                            variables_field="variables")
     slots = [(recording.condition, count) for recording, count in zip(experiment.recordings, frames)]
     return design_draws.designs_of(replace(experiment, family=posterior.family), slots, variables=variables)
 

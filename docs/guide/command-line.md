@@ -1357,7 +1357,7 @@ the whole set first and then fewer, each in the channels' order, the posterior i
 sizes, so that each parameter's narrowing and coverage are the calibration's own, and the flow's
 draws that were not finite are warned of as the calibration warns of them. A subset its training
 never drew is listed as not readable and nothing is simulated for it; a narrowed posterior's round
-drew the whole set alone, at its round's design. Beside the calibration's numbers each subset read
+drew its observation's variables alone, at its round's design. Beside the calibration's numbers each subset read
 gives its principal directions, the combinations of the parameters (products of their powers, a
 parameter read in its logarithm where its box's low end is above 0) whose spread the posterior
 narrows most against the prior's, from the covariance of each observation's draws against that of
@@ -1383,8 +1383,8 @@ whose narrowing of a parameter is no number, every draw of its observations not 
 whose observations was read, decides nothing of that parameter: a claim names the subsets lacking
 its variable that read nothing of its parameter, a parameter no subset lacking the variable reads is
 listed as not judged for it, and a variable no subset that reads a parameter leaves out cannot be
-judged, and is listed so. A narrowed posterior is read with its whole set alone, so that no subset
-leaves a variable out: it makes no claim, and every variable is listed as not judged. Each claim
+judged, and is listed so. A narrowed posterior is read with its round's variables alone, so that no
+subset read leaves one of them out: it makes no claim, and each of them is listed as not judged. Each claim
 is unconfirmed until a `--confirm` posterior, trained without that variable, is read at every
 design: confirmed when it stays above the threshold at each, not confirmed when it reaches it at any,
 each said in a `[identifiability]` line, "the claim that p is needed for k (only pairs holding it
@@ -1397,12 +1397,12 @@ reach X): ...", naming for one not confirmed the designs where the confirming po
 - `--note TEXT` — see [Naming flags](#naming-flags).
 - `--posterior REF` — required: the set posterior to report on, by name or id, one `sets train` or `sets average` wrote over this bounds file.
 - `--design NAME` — a design to read the posterior at, by its name, read as [sets sbc](#sets-sbc) reads its design; give it once a design. A bench experiment is refused (default the pass rule's three designs, a narrowed posterior's round's alone).
-- `--threshold X` — the narrowing, the posterior's spread over the prior's, at which a variable is claimed needed for a parameter, above 0 and at most 1; a narrowed posterior, read with its whole set alone, makes no claim (default none: no claim is made).
+- `--threshold X` — the narrowing, the posterior's spread over the prior's, at which a variable is claimed needed for a parameter, above 0 and at most 1; a narrowed posterior, read with its round's variables alone, makes no claim (default none: no claim is made).
 - `--confirm REF` — a set posterior trained without one variable, by name or id: from the same prior, on the posterior's experiment with that variable taken out, the others recorded alike at the same frame interval, its family the same but for that variable's keep; give it once a variable, with `--threshold` (default none: every claim stays unconfirmed).
 - `--observations N` — the observations simulated at each design and subset (default 1000).
 - `--n-samples N` — the samples drawn from the posterior for each observation (default 1000).
 - `--seed N` — the seed the observations, their draws, the prior's truths and the designs drawn are drawn from, a calibration's at the same seed; without it the stage draws one and records it (default none: one is drawn and recorded).
-- `--accept-truncated` — see [Acceptance flags](#acceptance-flags); a narrowed posterior is read at its round's design alone, with its whole set of variables alone, so that it makes no claim (every variable is listed as not judged) and takes no `--confirm`; its share of designs drawn is 1, since its round drew that design every time.
+- `--accept-truncated` — see [Acceptance flags](#acceptance-flags); a narrowed posterior is read at its round's design alone, with its round's variables alone, so that it makes no claim (each of them is listed as not judged) and takes no `--confirm`; its share of designs drawn is 1, since its round drew that design every time.
 
 **Writes** a record of the kind `diagnostic`, its variant `identifiability report`, its parents the
 posterior, the prior it was trained from and each confirming posterior under `confirming_` and the
