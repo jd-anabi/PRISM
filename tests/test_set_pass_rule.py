@@ -27,7 +27,8 @@ On the processor, the two checks standing in, each writing its record as the che
       variables, and none, or two twins, refused under the design naming the files read;
     * a posterior of two variables is checked at each design with every subset of its variables its training drew,
       each check's record named under a key the store knows; a design passes only when it passes with every subset,
-      the floor judged at the spontaneous pair with each, and the rule passes only when every design passes.
+      the floor judged at the spontaneous pair with each, and the rule passes only when every design passes; one
+      narrowed is checked with the variables its round's recordings record alone, one verdict.
 On the card: a tiny pass rule of a fresh posterior at the spontaneous pair, 8 observations of 50 draws each and 2
 predictive observations; one of a fresh posterior of two variables there, at the same sizes, with each subset its
 training drew; and one of a tiny round's narrowed posterior, at the same sizes, judged at its round's design.
@@ -120,13 +121,15 @@ def two(cfg, held):
     return SimpleNamespace(store=held.store, posterior=posterior, prior=held.prior, experiment=experiment)
 
 
-def _narrowed_alike(held):
+def _narrowed_alike(held, variables=()):
     """The held posterior read as a narrowed one whose round was trained at a spontaneous recording of 1,000 frames and
-    one of 10,000 under the experiment's tone: a region holding that design alone, nothing else of it read where it
+    one of 10,000 under the experiment's tone, of the variables ``variables`` (every one for none): a region holding
+    that design and those variables alone, nothing else of it read where it
     stands in, read under the consent to read a narrowed posterior."""
     (tone,) = held.experiment.conditions
     region = SimpleNamespace(design=({"condition": None, "frames": 1000},
-                                     {"condition": set_inference.condition_record(tone), "frames": 10000}))
+                                     {"condition": set_inference.condition_record(tone), "frames": 10000}),
+                             variables=tuple(variables))
     return replace(held.posterior, region=region, accepted=["truncated"])
 
 
@@ -714,6 +717,31 @@ def test_a_posterior_of_two_variables_is_read_at_each_design_with_every_subset_i
         with pytest.raises(StoreError):
             two.store.delete("calibration", ref)
     json.dumps(results, allow_nan=False)
+
+
+@pytest.mark.parametrize("variables", [("x", "p"), ("x",)], ids=["both", "position-alone"])
+def test_a_narrowed_posterior_of_two_variables_is_judged_with_its_rounds_variables_alone(cfg, two, monkeypatch,
+                                                                                         variables):
+    """A posterior of x and p narrowed around recordings of both, or of x alone, is judged at its round's design with
+    those variables alone: one calibration and one predictive check, one subset in its entry, one verdict, each check's
+    record named under a key the store knows."""
+    posterior = _narrowed_alike(two, variables)
+    checks = _Checks(two).install(monkeypatch)
+    rule = set_pass_rule.pass_rule_sets(cfg, posterior, store=two.store, **_SMALL)
+    assert [(check, design.name, tuple(kwargs["variables"])) for check, design, kwargs in checks.calls] == [
+        ("calibration", "round", variables), ("predictive", "round", variables)]
+    (entry,) = rule.results["designs"]
+    assert entry["variables"] == list(variables) and [one["variables"] for one in entry["subsets"]] == [list(variables)]
+    assert entry["passes"] is True and rule.results["passes"] is True and rule.results["accepted"] == ["truncated"]
+    assert entry["floor"]["judged"] is False
+    ending = "@x+p" if len(variables) == 2 else ""
+    assert rule.manifest.parents == {"posterior": posterior.id, "prior": two.prior.id,
+                                     f"calibration_round{ending}": entry["calibration"],
+                                     f"predictive_round{ending}": entry["predictive"]}
+    assert "names no artifact kind" not in render_lineage(two.store, "diagnostic", rule.id)
+    _Checks(two, failing={("round", variables): "lam"}).install(monkeypatch)
+    failed = set_pass_rule.pass_rule_sets(cfg, posterior, store=two.store, **_SMALL)
+    assert failed.results["passes"] is False
 
 
 def test_the_rule_passes_only_when_every_design_passes_with_every_subset(cfg, two, monkeypatch):

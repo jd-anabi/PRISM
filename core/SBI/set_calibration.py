@@ -19,10 +19,11 @@ the family's ranges; and each length one the posterior reads and the family draw
 design, naming the design and the recording at fault by its place, from 1; a configuration whose model is not one of
 one's own stays under the model. The experiment's own family block is not read. The design is one row of designs of
 the posterior's family (``design_draws.designs_of``), each recording's frames its length over the frame interval. A
-narrowed posterior (core/SBI/set_rounds.py) is checked at the design its round was trained at alone: a design of
+narrowed posterior (core/SBI/set_rounds.py) is checked at the design its round was trained at alone, with the variables
+its round's recordings record: a design of
 another count of recordings, or whose recording, the first that differs, is under another condition (its components
 set otherwise among them) or of other frames, in their order, is refused under the design, naming the recording or the
-count (``set_inference.refuse_another_design``).
+count, and so are other variables named, naming both (``set_inference.refuse_another_design``).
 
 THE OBSERVATIONS (``simulated_observations``). The truths are the set trainer's rows (``set_training.RowDraws``) for the
 posterior: drawn from the prior it was trained from, at the clock the set simulation call reads for its experiment, on
@@ -200,10 +201,12 @@ def check_generator(name: str, seed: int) -> torch.Generator:
 def design_of(cfg, posterior, experiment, *, variables=None) -> Designs:
     """The design ``experiment`` gives, its own recordings in its order, checked against the set posterior
     ``posterior``'s family as the module says, as one row of designs of that family, keeping the variables
-    ``variables`` names (every channel for None); for a narrowed posterior, the design its round was trained at alone.
-    Refused under the design, naming the recording at fault or the count; a configuration whose model is not one of
-    one's own under the model, and the variables as an inference refuses them (``set_inference.refuse_subset``), under
-    their own keys."""
+    ``variables`` names (every channel for None); for a narrowed posterior, the design its round was trained at alone,
+    keeping its round's variables alone, which None then names (``set_inference.variables_asked``).
+    Refused under the design, naming the recording at fault, the count, or the round's variables and those named; a
+    configuration whose model is not one of one's own under the model, and the variables as an inference refuses them
+    (``set_inference.refuse_subset``), under their own keys."""
+    variables = set_inference.variables_asked(posterior, variables)
     name, interval = experiment.name, experiment.frame_interval
     if not experiment.recordings:
         raise Refusal(f"The design '{name}' gives no recording; a design is the recordings an experiment gives.",
@@ -222,7 +225,8 @@ def design_of(cfg, posterior, experiment, *, variables=None) -> Designs:
         held = [{"condition": (None if recording.condition is None
                                else set_inference.condition_record(conditions[recording.condition])),
                  "frames": int(count)} for recording, count in zip(experiment.recordings, frames)]
-        set_inference.refuse_another_design(posterior, held, labels, field="design")
+        set_inference.refuse_another_design(posterior, held, labels, field="design",
+                                            variables=experiments.subset_of(experiment, variables))
     slots = [(recording.condition, count) for recording, count in zip(experiment.recordings, frames)]
     return design_draws.designs_of(replace(experiment, family=posterior.family), slots, variables=variables)
 
@@ -860,8 +864,9 @@ def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int 
                    n_samples: int = N_SAMPLES, seed: "int | None" = None, half_step: bool = False, device="cuda",
                    name: str = "", note: str = "", store=None, if_name_taken: str = "refuse"):
     """The set posterior ``posterior`` (a ``LoadedSetPosterior``) calibrated at the design the experiment ``design``
-    gives (the module's account), each of its recordings keeping the variables ``variables`` names, every variable the
-    posterior was trained on for None, and hiding the others, as a training hides a variable its design does not keep:
+    gives (the module's account), each of its recordings keeping the variables ``variables`` names, for None every
+    variable the posterior was trained on, or a narrowed posterior's round's
+    (``set_inference.variables_asked``), and hiding the others, as a training hides a variable its design does not keep:
     ``observations`` observations simulated on the card ``device`` from the seed ``seed`` (one drawn and recorded when
     None), ``n_samples`` draws of each; with ``half_step``, simulated at half the step and read beside a control at the
     step, both in the one record (the module's account of the half step). The record's configuration holds the
@@ -887,6 +892,7 @@ def calibrate_sets(cfg, posterior, design, *, variables=None, observations: int 
     store.assert_name_free("calibration", name)
     check_if_name_taken(if_name_taken)
     cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
+    variables = set_inference.variables_asked(posterior, variables)
     designs = design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
     held_design = design_record(design)

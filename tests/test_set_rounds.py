@@ -13,9 +13,8 @@ recordings of 1 to 2 s, its networks fresh:
     * a region is refused in another basis than the parent's it was measured in, and a kept round is refused a resume
       onto another region: another parent's z-scoring, another level, another observation;
     * a round refuses, before anything is drawn or trained, a level outside (0, 1), a count of directions outside 1 to
-      the parameters, a parent of another prior, a narrowed parent around another observation, a parent or an
-      observation of another model, and a parent of several variables; it warns below a level of 0.99; once its
-      region is drawn, it refuses under the
+      the parameters, a parent of another prior, a narrowed parent around another observation, and a parent or an
+      observation of another model; it warns below a level of 0.99; once its region is drawn, it refuses under the
       level, before anything is drawn to train on, a region that keeps none of the prior, one inside which too few
       draws run inside the fine-step guard, and one that keeps too little of the prior for its rows to be drawn;
     * a kept round is resumed only as a round, and a kept training of the family only as a training;
@@ -34,13 +33,21 @@ recordings of 1 to 2 s, its networks fresh:
       one stopped between two trainings is listed, continued after its last finished training in the region that
       training's record holds to the average of a round never stopped, and refused a continuation that cannot be made;
       a narrowed average is narrowed again around its own observation alone; a round of a posterior of one training is
-      the trainer's own, as it always was.
+      the trainer's own, as it always was;
+    * the region of a posterior of the position x and the open probability p names the variables its observation
+      records, and that of a posterior of one variable names none, its record and its digest what they always were;
+      every row of the round keeps exactly those variables, x alone among them; the narrowed posterior reads
+      recordings of those variables alone, others refused under the key another design is refused under, naming both;
+      its checks keep them when none are named; and a kept round goes on at them.
 On the card: a tiny training, a simulated observation at its design, and a round of two passes on it; the round's
 posterior reads back narrowed, the rows it trained on read back inside the region but for round-off at its edges. And
 a round stopped after its first pass is saved, kept, and resumed in its region to its end. And an average of two tiny
 trainings narrowed at a simulated observation, two passes a member, into a narrowed average of two members. And a
 round of an average of two tiny trainings stopped between its two trainings and continued after the first, on real
-records, to its narrowed average.
+records, to its narrowed average. And a tiny training of the position x and the open probability p narrowed around an
+observation of x alone, where p is hidden in every row, and around one of both, each narrowed posterior read by every
+check at its round's design with its round's variables; and a round of an average of two such trainings around the
+observation of x alone stopped inside its second training and resumed to its end.
 
 Everything is written to the suites' temp store; the models are registered from their files and taken out again.
 """
@@ -61,14 +68,14 @@ from core import cli, config, registry, rng
 from core.artifacts import Accept, ArtifactStore, provenance
 from core.experiments import Box, Recording, read_experiment
 from core.refusals import Refusal
-from core.SBI import (design_draws, fit_state, hybrid, reparam, set_average, set_calibration, set_checks,
-                      set_fit_state, set_inference, set_predictive, set_records, set_rounds, set_simulation,
-                      set_training, statistic_sets, truncate)
+from core.SBI import (design_draws, hybrid, local_map, reparam, set_average, set_calibration, set_checks,
+                      set_fit_state, set_inference, set_pass_rule, set_predictive, set_records, set_report, set_rounds,
+                      set_simulation, set_training, statistic_sets, truncate)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_inference import GivenRecording
 from core.tool import build_parser
 from core.tool import fields as tool_fields
-from tests._fixtures import _prior_artifact
+from tests._fixtures import _prior_artifact, two_variable_set_posterior
 
 _NAME = "HAIRBUNDLEGATINGSPRING3D"
 _CPU = torch.device("cpu")
@@ -405,22 +412,6 @@ def test_round_sets_refuses_bad_levels_and_direction_counts_before_any_spend(cfg
     assert len(list(held.store.list("posterior"))) == before
 
 
-def test_a_round_of_a_posterior_of_several_variables_is_refused_under_the_posterior(cfg, held, nothing_spent):
-    """A parent of several variables, the held one read as trained on the development experiment of x and p, is refused
-    under the posterior, in one sentence naming its variables, before the region is drawn or anything trained, and
-    nothing is written: a narrowing round reads a posterior of one variable."""
-    two = read_experiment(config.experiments_folder(_NAME) / "development-two.json")
-    parent = replace(held.parent, experiment=replace(two, family=replace(two.family, length=Box(1.0, 2.0, "log"))))
-    before = len(list(held.store.list("posterior")))
-    with pytest.raises(Refusal) as refused:
-        set_rounds.round_sets(cfg, parent, held.prior, held.observation, seed=3, store=held.store)
-    message = str(refused.value)
-    assert refused.value.field == "posterior", (refused.value.field, message)
-    assert "2 variables (x, p)" in message and "one variable" in message, message
-    assert message.endswith(".") and ". " not in message, "one sentence"
-    assert len(list(held.store.list("posterior"))) == before
-
-
 def test_round_sets_warns_below_0_99(cfg, held, nothing_spent, caplog):
     """A level below 0.99 is warned about, once, naming the level, and the round goes on to draw its region; at 0.99 and
     above it says nothing."""
@@ -528,6 +519,184 @@ def test_a_narrowed_set_posterior_loads_only_with_accept_truncated(cfg, held):
             set_records.load_set_posterior(held.store, cfg, written.id, accept=Accept(truncated=True))
         assert refused.value.field == "posterior" and said in str(refused.value), str(refused.value)
     path.write_text(kept, encoding="utf-8")
+
+
+# ── a posterior of several variables ─────────────────────────────────────────────────────────────────────────────────
+#: The variables an observation of the posterior of x and p records, by its name in ``held_two``.
+_RECORDS = {"alone": ("x",), "both": ("x", "p")}
+
+
+@pytest.fixture(scope="module")
+def held_two(cfg, tmp_path_factory):
+    """A parent posterior of the position x, kept in every design, and the open probability p, kept in half, its prior,
+    and two observations of it at one design, a spontaneous recording and a tone of 1 s each, that an inference with the
+    parent wrote: ``alone`` records x, ``both`` x and p. In a store of their own."""
+    store = ArtifactStore(tmp_path_factory.mktemp("set-rounds-two"))
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    parent, experiment = two_variable_set_posterior(store, cfg, prior, lo=1.0, hi=2.0, learned=True)
+    folder = tmp_path_factory.mktemp("recordings-two")
+    held = SimpleNamespace(store=store, prior=prior, parent=parent, experiment=experiment, folder=folder, given={},
+                           observation={})
+    for name, variables in _RECORDS.items():
+        given = []
+        for at, condition in enumerate((None, "tone"), start=1):
+            path = _recording(folder, f"{name}-{at}", 1000, tone=condition is not None, seed=at)
+            if len(variables) == 2:
+                p = 0.5 + np.random.default_rng(10 + at).normal(0.0, 0.05, 1000)
+                np.save(path, np.column_stack([np.load(path), p]))
+            given.append(GivenRecording(str(path), condition, _INTERVAL))
+        inference = set_inference.infer_sets(cfg, parent, experiment, given, variables=variables, n_samples=4,
+                                             store=store)
+        held.given[name] = given
+        held.observation[name] = set_inference.load_set_observation(store, cfg,
+                                                                    inference.manifest.parents["observation"])
+    return held
+
+
+def _narrowed_two(cfg, held_two, which: str, *, name: str = ""):
+    """The parent of x and p narrowed around its observation ``which``, its region drawn from it and its networks fresh,
+    written as a round writes one."""
+    observation = held_two.observation[which]
+    region = set_rounds.region_of(cfg, held_two.parent, observation, level=0.999, n_directions=2, n_samples=2_000)
+    narrowing = set_training.Narrowing(region=region, designs=set_rounds.designs_at(region, held_two.parent),
+                                       observation=observation.id, record={"truth": None})
+    posterior, _experiment = two_variable_set_posterior(held_two.store, cfg, held_two.prior, lo=1.0, hi=2.0,
+                                                        learned=True, name=name, narrowing=narrowing)
+    return posterior
+
+
+@pytest.fixture(scope="module")
+def narrowed_two(cfg, held_two):
+    """The parent of x and p narrowed around each of its two observations, by the observation's name."""
+    return {which: _narrowed_two(cfg, held_two, which) for which in _RECORDS}
+
+
+def test_a_region_names_the_variables_its_observation_records_for_a_posterior_of_several(cfg, held, held_two):
+    """The region of a posterior of x and p names, in its record, the variables the observation it was drawn around
+    records, x alone or both, and reads back with them; a region of a posterior of one variable names none, its record
+    holding the keys it always held and its digest what it always was. A record whose variables are none, a text, or one
+    twice is no region."""
+    for which, variables in _RECORDS.items():
+        region = set_rounds.region_of(cfg, held_two.parent, held_two.observation[which], level=0.999, n_directions=2,
+                                      n_samples=2_000)
+        body = json.loads(json.dumps(region.as_body()))
+        assert region.variables == variables and body["variables"] == list(variables)
+        again = set_rounds.SetRegion.from_body(body)
+        assert again.variables == variables and again.digest() == region.digest()
+        assert replace(region, variables=()).digest() != region.digest()
+        for broken in ([], "x", ["x", "x"], [1]):
+            with pytest.raises((TypeError, ValueError)):
+                set_rounds.SetRegion.from_body({**body, "variables": broken})
+    one = set_rounds.region_of(cfg, held.parent, held.observation, level=0.999, n_directions=2, n_samples=2_000)
+    assert one.variables == () and "variables" not in one.as_body()
+    assert set_rounds.SetRegion.from_body(one.as_body()).variables == ()
+    fixed = set_rounds.SetRegion(
+        axes=torch.eye(3, dtype=torch.float64), lo=[-1.0, -0.5], hi=[1.0, 0.25], theta_mean=[0.0, 0.125, -2.0],
+        theta_std=[1.0, 0.5, 4.0], level=0.999, n_directions=2, parent="20260101T000000", observation_digest="ab" * 8,
+        design=[{"condition": None, "frames": 1000}, {"condition": None, "frames": 2000}], prior_fingerprint="cd" * 8,
+        left_out=3, drawn=20_000)
+    assert fixed.digest() == "8aea87dc056478f8"
+
+
+@pytest.mark.parametrize("which", list(_RECORDS))
+def test_every_row_of_a_round_keeps_its_observations_variables(cfg, held_two, narrowed_two, which):
+    """Every row a round of a posterior of x and p draws is at its observation's design with exactly the variables its
+    recordings record: both, or x alone with p hidden in every row, though the family keeps p in half of its designs.
+    Its checks' truths are drawn at the same design, and its rows inside its region."""
+    narrowed = narrowed_two[which]
+    kept = [name in _RECORDS[which] for name in ("x", "p")]
+    designs = set_rounds.designs_at(narrowed.region, held_two.parent)
+    assert designs.kept.tolist() == [kept] and designs.frames.tolist() == [[1000, 1000]]
+    draws = set_calibration.row_draws(cfg, narrowed, held_two.prior)
+    with rng.seeded(6, _CPU):
+        rows = draws.chunk(torch.Generator().manual_seed(1))
+    assert rows.designs.kept.tolist() == [kept] * set_training.CHUNK_ROWS
+    assert bool(narrowed.region.contains(rows.theta.double() * narrowed.theta_std + narrowed.theta_mean).all())
+
+
+def _said_of_other_variables(refused, field: str, held: str, given: str) -> None:
+    """The refusal ``refused`` is under ``field`` and names the round's variables and those given, in words."""
+    message = str(refused.value)
+    assert refused.value.field == field, (refused.value.field, message)
+    assert f"records {held}" in message and f"record {given}" in message and "--" not in message, message
+
+
+@pytest.mark.parametrize("which, other", [("alone", "both"), ("both", "alone")])
+def test_a_narrowed_posterior_of_several_variables_reads_its_rounds_variables_alone(cfg, held_two, narrowed_two, which,
+                                                                                    other):
+    """A posterior of x and p narrowed around an observation of x alone reads recordings of x alone, and one narrowed
+    around an observation of both reads both: its round's own recordings are read, and recordings of the other
+    variables at the same design are refused whatever is accepted, under the key another design is refused under, naming
+    the variables of both: the recordings of an inference, the design of a check, and the observation of a predictive
+    check and of a further round."""
+    narrowed, said = narrowed_two[which], {"alone": "x alone", "both": "x and p"}
+    given = held_two.given[which]
+    inference = set_inference.infer_sets(cfg, narrowed, held_two.experiment, given, variables=_RECORDS[which],
+                                         n_samples=4, store=held_two.store)
+    assert inference.results["accepted"] == ["truncated"]
+    anything = Accept(truncated=True, other_observation=True)
+    with pytest.raises(Refusal) as refused:
+        set_inference.infer_sets(cfg, narrowed, held_two.experiment, held_two.given[other],
+                                 variables=_RECORDS[other], n_samples=4, store=held_two.store, accept=anything)
+    _said_of_other_variables(refused, "recordings", said[which], said[other])
+    design = _design(held_two.experiment, (None, 1.0), ("tone", 1.0))
+    with pytest.raises(Refusal) as refused:
+        set_calibration.design_of(cfg, narrowed, design, variables=_RECORDS[other])
+    _said_of_other_variables(refused, "design", said[which], said[other])
+    with pytest.raises(Refusal) as refused:
+        set_predictive.predictive_check_sets(cfg, narrowed, observation=held_two.observation[other],
+                                             store=held_two.store, seed=1, accept=anything)
+    _said_of_other_variables(refused, "observation", said[which], said[other])
+    renamed = replace(held_two.observation[other], digest=narrowed.region.observation_digest)
+    with pytest.raises(Refusal) as refused:
+        set_rounds.round_sets(cfg, narrowed, held_two.prior, renamed, n_directions=2, seed=3, store=held_two.store)
+    _said_of_other_variables(refused, "observation", said[which], said[other])
+
+
+@pytest.mark.parametrize("which", list(_RECORDS))
+def test_a_check_of_a_narrowed_posterior_keeps_its_rounds_variables_when_none_are_named(cfg, held_two, narrowed_two,
+                                                                                        which):
+    """A design a narrowed posterior of x and p is checked at keeps its round's variables when none are named, x alone
+    for a round around an observation of x alone: a check asks for no variables its rows never held. The parent, which
+    is not narrowed, keeps every one."""
+    design = _design(held_two.experiment, (None, 1.0), ("tone", 1.0))
+    kept = [name in _RECORDS[which] for name in ("x", "p")]
+    narrowed = narrowed_two[which]
+    assert set_calibration.design_of(cfg, narrowed, design).kept.tolist() == [kept]
+    assert set_calibration.design_of(cfg, narrowed, design, variables=_RECORDS[which]).kept.tolist() == [kept]
+    assert set_inference.subsets_read(narrowed) == (_RECORDS[which],)
+    assert set_calibration.design_of(cfg, held_two.parent, design).kept.tolist() == [[True, True]]
+    assert set_inference.subsets_read(held_two.parent) == (("x", "p"), ("x",))
+
+
+@pytest.mark.parametrize("which", list(_RECORDS))
+def test_a_round_of_a_posterior_of_several_variables_trains_at_its_observations_variables(cfg, held_two, monkeypatch,
+                                                                                          which):
+    """A narrowing round of a posterior of x and p goes on to its training, handed its region, which names the variables
+    the observation records, and the one design its rows are drawn at, which keeps them alone. Kept and given again, it
+    goes on in the region its record holds, at the same design; an observation of other variables of the same digest is
+    refused under the observation, before anything is trained."""
+    observation, handed = held_two.observation[which], []
+    monkeypatch.setattr(set_training, "trained_posterior", lambda *args, **kwargs: handed.append(kwargs) or "trained")
+    monkeypatch.setattr(set_training.RowDraws, "region_shares", lambda self, device, draws=None: (0.5, 1.0))
+    knobs = dict(n_directions=2, seed=3, store=held_two.store)
+    assert set_rounds.round_sets(cfg, held_two.parent, held_two.prior, observation, **knobs) == "trained"
+    (kwargs,) = handed
+    region, kept = kwargs["narrowing"].region, [name in _RECORDS[which] for name in ("x", "p")]
+    assert region.variables == _RECORDS[which] and region.observation_digest == observation.digest
+    assert kwargs["narrowing"].designs.kept.tolist() == [kept]
+    monkeypatch.setattr(set_rounds, "region_of", _spent)
+    monkeypatch.setattr(set_fit_state, "kept_set_fit",
+                        lambda _store, ref: SimpleNamespace(id=ref, region=region.as_body(), config={}))
+    set_rounds.round_sets(cfg, held_two.parent, held_two.prior, observation, resume_fit="kept", **knobs)
+    assert handed[1]["narrowing"].region.digest() == region.digest()
+    assert handed[1]["narrowing"].designs.kept.tolist() == [kept]
+    other = replace(held_two.observation["both" if which == "alone" else "alone"], digest=observation.digest)
+    with pytest.raises(Refusal) as refused:
+        set_rounds.round_sets(cfg, held_two.parent, held_two.prior, other, resume_fit="kept", **knobs)
+    said = {"alone": "x alone", "both": "x and p"}
+    assert refused.value.field == "observation" and said["alone"] in str(refused.value), str(refused.value)
+    assert said["both"] in str(refused.value) and len(handed) == 2, str(refused.value)
 
 
 # ── the truth ────────────────────────────────────────────────────────────────────────────────────────────────────────
@@ -1209,19 +1378,15 @@ def test_a_further_round_of_a_narrowed_average_narrows_around_its_observation_al
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────
-def _simulated_observation(card, store, posterior, prior, design, *, seed: int):
-    """One observation simulated at ``design`` from a truth drawn from the prior, its recordings put back in the
-    channel's units, written as a simulated observation; and its truth."""
-    designs = set_calibration.design_of(card, posterior, design)
+def _simulated_observation(card, store, posterior, prior, design, *, seed: int, variables=None):
+    """One observation simulated at ``design`` from a truth drawn from the prior, its recordings, of the variables
+    ``variables`` names (every one for None), put back in their channels' units, written as a simulated observation; and
+    its truth."""
+    designs = set_calibration.design_of(card, posterior, design, variables=variables)
     loaded = set_records.load_training_prior(store, card, prior.id)
     simulated = set_calibration.simulated_observations(card, posterior, loaded, designs, count=1, name="observation",
                                                        seed=seed, device="cuda")
-    traces = {}
-    for group in simulated.batch.groups:
-        raw = (group.traces[:, 0].double() * torch.exp(group.log_scale[:, 0].double())[:, None]
-               + group.offset[:, 0].double()[:, None])
-        for slot, trace in zip(group.slot.tolist(), raw):
-            traces[slot] = trace
+    traces = [trace for trace, _finite in set_calibration.channel_recordings(simulated.batch)]
     conditions = {condition.name: condition for condition in design.conditions}
     observed = []
     for slot, recording in enumerate(design.recordings):
@@ -1234,7 +1399,7 @@ def _simulated_observation(card, store, posterior, prior, design, *, seed: int):
             length=frames * design.frame_interval, file={"path": given.path, "sha256": None}))
     truth = simulated.physical[0].double()
     ref = set_inference.write_set_observation(store, card, design, observed, width=posterior.encoder.width,
-                                              truth=truth)
+                                              variables=variables, truth=truth)
     return set_inference.load_set_observation(store, card, ref), truth
 
 
@@ -1484,3 +1649,180 @@ def test_a_kept_round_of_an_average_resumed_on_the_card(cfg, store, monkeypatch)
     assert narrowed.region.digest() == region.digest()
     assert set_fit_state.kept_set_fits(store) == [] and set_average.unfinished_averages(store) == []
     assert time.monotonic() - began < 1800
+
+
+#: The sizes of a tiny training of x and p on the card, its validation set's recordings more than an element is wide.
+_TINY_TWO = dict(pass_rows=64, validation_rows=64, max_passes=2, batch_frames=2 ** 17, call_frames=2 ** 19)
+
+
+@pytest.fixture(scope="module")
+def trained_two(cfg, tmp_path_factory):
+    """A tiny training on the card of the development experiment of x and p cut to recordings of 1 to 2 s, its prior, a
+    design of a spontaneous recording and a tone of 1 s, and an observation simulated at it of x alone (``alone``) and
+    one of x and p (``both``). In a store of their own."""
+    store = ArtifactStore(tmp_path_factory.mktemp("set-rounds-trained-two"))
+    prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
+    experiment = read_experiment(config.experiments_folder(_NAME) / "development-two.json")
+    experiment = replace(experiment, recordings=tuple(replace(one, length=1.0) for one in experiment.recordings),
+                         family=replace(experiment.family, length=Box(1.0, 2.0, "log")))
+    parent = set_training.train_sets(cfg, prior, experiment, seed=11, store=store, **_TINY_TWO)
+    card = _config("cuda")
+    loaded = set_records.load_set_posterior(store, card, parent.id)
+    design = _design(experiment, (None, 1.0), ("tone", 1.0))
+    observation = {which: _simulated_observation(card, store, loaded, prior, design, seed=5, variables=variables)[0]
+                   for which, variables in _RECORDS.items()}
+    return SimpleNamespace(store=store, prior=prior, experiment=experiment, parent=parent, card=card, design=design,
+                           observation=observation)
+
+
+def _finite_state(posterior) -> None:
+    """Every number the networks and the coordinates of ``posterior`` hold is finite, but the range its training read of
+    a number it read in no recording, which holds none."""
+    for module in (posterior.encoder, posterior.estimator):
+        for name, value in module.state_dict().items():
+            assert name in ("seen_lo", "seen_hi") or bool(torch.isfinite(value).all()), name
+    assert bool(torch.isfinite(posterior.theta_mean).all()) and bool(torch.isfinite(posterior.theta_std).all())
+
+
+@pytest.mark.gpu
+@pytest.mark.parametrize("which", list(_RECORDS))
+def test_a_tiny_round_of_two_variables_runs_on_the_card(cfg, trained_two, monkeypatch, tmp_path, which):
+    """A round of two passes of the tiny posterior of x and p, around an observation of x alone, where every row hides
+    p, and around one of both: every row it simulates, a pass's and the validation's, is at the observation's design
+    with exactly its variables kept; its losses, its networks, its scaling and its element spread are finite, the spread
+    fitted, and with p hidden the scaling holds each number of p, and of x and p together, at 0 and the training's range
+    of it holds nothing. The narrowed posterior is read back and read on the observation's own recordings, each one's
+    in-distribution reading finite and of the variables recorded alone; and its checks run at its round's design with
+    its round's variables: the calibration, the predictive check at the design and on the observation, the step check,
+    the use of the input, which names no part of a variable the round hid, the pass rule, whose one design holds one
+    subset, the identifiability report, which reads that subset and makes no claim, and the local map."""
+    held, variables = trained_two, _RECORDS[which]
+    store, card, observation = held.store, held.card, held.observation[which]
+    kept = [name in variables for name in ("x", "p")]
+    hidden = not all(kept)
+    rows, simulate = [], set_simulation.SetSimulator.simulate
+
+    def recorded(self, nd, rescale, designs, **kwargs):
+        rows.append((designs.kept.tolist(), designs.frames.tolist()))
+        return simulate(self, nd, rescale, designs, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(set_simulation.SetSimulator, "simulate", recorded)
+        made = set_rounds.round_sets(cfg, held.parent, held.prior, observation, seed=12, store=store, **_TINY_TWO)
+    assert rows and all(one == [kept] * len(one) and frames == [[1000, 1000]] * len(frames) for one, frames in rows)
+    assert made.region.variables == variables and made.manifest.body["truncation"]["variables"] == list(variables)
+    training = made.manifest.body["training"]
+    assert training["passes"] == 2
+    json.dumps(training, allow_nan=False)
+    narrowed = set_records.load_set_posterior(store, card, made.id, accept=Accept(truncated=True))
+    assert narrowed.region.digest() == made.region.digest()
+    _finite_state(narrowed)
+    spread = narrowed.spread
+    assert spread is not None and math.isfinite(spread.distance_threshold) and math.isfinite(spread.excursion_threshold)
+    assert bool(torch.isfinite(spread.precision).all())
+    named = [entry[2] for entry in set_inference._inputs_named(narrowed)]
+    of_p = [at for at, variable in enumerate(named) if variable is not None and "p" in variable.split("-")]
+    assert of_p
+    encoder = narrowed.encoder
+    empty = (encoder.seen_lo > encoder.seen_hi).cpu()
+    if hidden:
+        for part, value in (("lo", 0.0), ("hi", 0.0), ("mean", 0.0), ("std", 1.0)):
+            read = getattr(encoder.scaling, part)[of_p]
+            flags = getattr(encoder.scaling, "hi")[of_p] == 1.0          # a flag is held as it is
+            assert bool((read[~flags] == value).all()), part
+        assert bool(empty[of_p].any()) and not bool(empty[[at for at in range(len(named)) if at not in of_p]].all())
+
+    given = []
+    for number, one in enumerate(observation.recordings, start=1):
+        path = tmp_path / f"recording-{number}.npy"
+        np.save(path, one.trace.numpy())
+        given.append(GivenRecording(str(path), None if one.condition is None else one.condition.name,
+                                    one.frame_interval))
+    inference = set_inference.infer_sets(card, narrowed, held.design, given, variables=variables, n_samples=16,
+                                         store=store)
+    assert inference.results["accepted"] == ["truncated"]
+    readings = inference.results["recordings"]
+    assert len(readings) == 2
+    for reading in readings:
+        assert math.isfinite(reading["distance"]) and math.isfinite(reading["excursion"]), reading
+        assert all(set(past["variable"].split("-")) <= set(variables) for past in reading["past_range"]), reading
+
+    small = dict(observations=8, seed=3, store=store)
+    calibrated = set_calibration.calibrate_sets(card, narrowed, held.design, n_samples=50, **small)
+    at_design = set_predictive.predictive_check_sets(card, narrowed, design=held.design, observations=2, seed=3,
+                                                     store=store)
+    at_observation = set_predictive.predictive_check_sets(card, narrowed, observation=observation, seed=3, store=store)
+    stepped = set_checks.step_check_sets(card, narrowed, held.design, **small)
+    for checked in (calibrated, at_design, at_observation, stepped):
+        assert checked.manifest.config["variables"] == list(variables), checked.manifest.config
+    used = set_checks.input_use_sets(card, narrowed, rows=64, seed=3, store=store)
+    parts = [entry["part"] for entry in used.results["parts"]]
+    whole = [part for part in narrowed.encoder.parts if part.startswith("variable:")]
+    assert [part for part in parts if part.startswith("variable:")] == [f"variable:{name}" for name in variables]
+    assert whole == ["variable:x", "variable:p"]
+    assert any("x-p" in part for part in parts) is (not hidden), parts
+    assert all(math.isfinite(entry["rise"]) for entry in used.results["parts"]), used.results["parts"]
+    rule = set_pass_rule.pass_rule_sets(card, narrowed, n_samples=50, predictive_observations=2, **small)
+    (entry,) = rule.results["designs"]
+    assert (entry["name"], entry["variables"]) == ("round", list(variables))
+    assert [one["variables"] for one in entry["subsets"]] == [list(variables)]
+    report = set_report.report_sets(card, narrowed, threshold=0.9, n_samples=50, **small)
+    (design,) = report.results["designs"]
+    assert [one["variables"] for one in design["subsets"] if one["readable"]] == [list(variables)]
+    assert report.results["claims"] == []
+    mapped = local_map.map_sets(card, narrowed, held.design, cells=(), prior_draws=1, replicates=8, seed=3, store=store)
+    assert mapped.results["variables"] == list(variables) and len(mapped.results["points"]) == 1
+    json.dumps([one.results for one in (inference, calibrated, at_design, at_observation, stepped, used, rule, report,
+                                        mapped)], allow_nan=False)
+
+
+@pytest.mark.gpu
+def test_a_round_of_x_alone_of_an_average_of_two_variables_resumed_on_the_card(cfg, trained_two, monkeypatch):
+    """The tiny posterior of x and p averaged with a second training, and a round of the average around the observation
+    of x alone, two passes a member, stopped like a Ctrl-C right after its second training saves its first pass: the
+    first finished and the second kept, both in the one region, which names x. Resumed from the kept training, the round
+    draws no region, simulates every row with p hidden, and averages the two into a narrowed average of the same region,
+    which reads recordings of x alone and refuses recordings of both."""
+    held = trained_two
+    store, card, observation = held.store, held.card, held.observation["alone"]
+    second = set_training.train_sets(cfg, held.prior, held.experiment, seed=21, store=store, **_TINY_TWO)
+    average = set_average.average_sets(cfg, (held.parent.id, second.id), name="avg_two", store=store)
+    save_pass, firsts = set_fit_state.SetFitSession.save_pass, []
+
+    def stop_after_the_seconds_first(self, take):
+        save_pass(self, take)
+        if self.passes == 1:
+            firsts.append(self)
+            if len(firsts) == 2:
+                raise KeyboardInterrupt
+
+    with monkeypatch.context() as stopping:
+        stopping.setattr(set_fit_state.SetFitSession, "save_pass", stop_after_the_seconds_first)
+        with pytest.raises(KeyboardInterrupt) as stop:
+            set_rounds.round_sets(cfg, average, held.prior, observation, seed=12, name="r_two", store=store,
+                                  **_TINY_TWO)
+    (kept,) = set_fit_state.kept_set_fits(store)
+    first = store.get("posterior", "r_two_1")
+    assert stop.value.finished == (first.id,) and stop.value.kept_fit.id == kept.id and kept.can_resume
+    region = set_rounds.SetRegion.from_body(kept.region)
+    assert region.variables == ("x",) and first.body["truncation"] == region.as_body()
+    masks, simulate = [], set_simulation.SetSimulator.simulate
+
+    def recorded(self, nd, rescale, designs, **kwargs):
+        masks.extend(designs.kept.tolist())
+        return simulate(self, nd, rescale, designs, **kwargs)
+
+    with monkeypatch.context() as patch:
+        patch.setattr(set_rounds, "region_of", _spent)
+        patch.setattr(set_simulation.SetSimulator, "simulate", recorded)
+        narrowed = set_rounds.round_sets(cfg, average, held.prior, observation, seed=None, resume_fit=kept.id,
+                                         store=store, **_TINY_TWO)
+    assert masks and all(mask == [True, False] for mask in masks)
+    assert narrowed.name == "r_two" and len(narrowed.members) == 2
+    assert {member.region.digest() for member in narrowed.members} == {region.digest()} == {narrowed.region.digest()}
+    assert set_fit_state.kept_set_fits(store) == []
+    loaded = set_records.load_set_posterior(store, card, narrowed.id, accept=Accept(truncated=True))
+    assert set_calibration.design_of(card, loaded, held.design).kept.tolist() == [[True, False]]
+    with pytest.raises(Refusal) as refused:
+        set_calibration.design_of(card, loaded, held.design, variables=("x", "p"))
+    _said_of_other_variables(refused, "design", "x alone", "x and p")

@@ -58,7 +58,8 @@ bar stay as they stand, as does the calibration's own record.
 
 A NARROWED POSTERIOR (core/SBI/set_rounds.py). Its round was trained at one design, read from its region: the design
 ``ROUND``, the experiment the posterior was trained for with its round's recordings in their order, each under the
-condition its region records or none, of its frames at the experiment's frame interval. It is checked there alone, and
+condition its region records or none, of its frames at the experiment's frame interval. It is checked there alone, with
+the variables its round's recordings record alone, one subset (``set_inference.subsets_read``), and
 the rule is stated by that design; any design named for it is refused under the design. Its record holds, under
 ``accepted``, the consents it was read under.
 
@@ -431,7 +432,8 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
                    seed: "int | None" = None, device="cuda", name: str = "", note: str = "", store=None,
                    if_name_taken: str = "refuse"):
     """The pass rule of the set posterior ``posterior`` (a ``LoadedSetPosterior``) (the module's account): at every
-    design of it, or at ``design`` alone (``read_design``), and with each subset of its variables its training drew, a
+    design of it, or at ``design`` alone (``read_design``), and with each subset of its variables its training drew (a
+    narrowed posterior's round's alone), a
     calibration of ``observations`` observations of ``n_samples`` draws each and
     a predictive check of ``predictive_observations`` observations, simulated on the card ``device`` from the seed
     ``seed`` (one drawn and recorded when None), each written as its own record under ``note``. The rule's record is
@@ -473,7 +475,7 @@ def pass_rule_sets(cfg, posterior, *, design: "str | None" = None, observations:
         raise Refusal("No card is available to this process, and the pass rule of a set posterior simulates its "
                       "checks on the card.", field="device")
     names = [one for one, _experiment, _record in designs]
-    subsets = experiments.drawn_subsets(trained)
+    subsets = set_inference.subsets_read(posterior)
     several = len(posterior.experiment.channels) > 1
     log.info(f"[sets] the pass rule of the posterior '{label}' at the design" + ("s " if len(names) > 1 else " ")
              + ", ".join(f"'{one}'" for one in names)

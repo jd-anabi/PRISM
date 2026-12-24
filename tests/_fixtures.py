@@ -820,13 +820,14 @@ def write_observation(store, cfg, *, name: str = "", note: str = "", digest: str
 
 
 def two_variable_set_posterior(store, cfg, prior, *, lo: "float | None" = None, hi: "float | None" = None,
-                               learned: bool = False, name: str = "two", seed: int = 5):
+                               learned: bool = False, name: str = "two", seed: int = 5, narrowing=None):
     """A set posterior of the typed 3D model's development experiment of two variables (the position x kept in every
     design, the open probability p in half of them), written with ``prior`` to ``store``: its family's recordings
     ``lo`` to ``hi`` seconds long and its own ``lo`` long when both are given, else the whole family; reading the
     generic set on each variable and the between set on the pair, the learned part with ``learned``; its networks
     fresh from ``seed``, the range its training read from -1e30 to 1e30, and its training block holding the frames of a
-    batch and of a call. Returns the posterior and its experiment."""
+    batch and of a call; with ``narrowing`` (a ``set_training.Narrowing``), a narrowed one, as a round writes one.
+    Returns the posterior and its experiment."""
     from dataclasses import replace
 
     from core import config, rng
@@ -850,8 +851,31 @@ def two_variable_set_posterior(store, cfg, prior, *, lo: "float | None" = None, 
         store, cfg, prior=prior, experiment=experiment, chosen=chosen, learned=learned, grid=grid, encoder=encoder,
         estimator=estimator, theta_mean=torch.zeros(n_params, dtype=torch.float64),
         theta_std=torch.ones(n_params, dtype=torch.float64), spread=None,
-        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name=name)
+        training={"passes": 1, "stop": "max_passes", "batch_frames": 2 ** 17, "call_frames": 2 ** 19}, name=name,
+        narrowing=narrowing)
     return posterior, experiment
+
+
+def narrowed_two_variable_posterior(store, cfg, prior, *, variables=("x",), digest: str = "0123456789abcdef",
+                                    name: str = "two_narrowed"):
+    """``two_variable_set_posterior``'s posterior of x and p narrowed as a round writes one, around an observation of
+    the digest ``digest``, two spontaneous recordings of 2 s, that records the variables ``variables``: its region a
+    box from -1 to 1 along the first parameter, drawn from a parent of its own, both written to ``store``. Returns the
+    narrowed posterior and its parent."""
+    from core.SBI import set_rounds, set_training
+    parent, experiment = two_variable_set_posterior(store, cfg, prior, name=f"{name}_parent")
+    n_params = len(cfg.params_dict) + len(cfg.rescale_params)
+    region = set_rounds.SetRegion(
+        axes=torch.eye(n_params, dtype=torch.float64), lo=[-1.0], hi=[1.0], theta_mean=parent.theta_mean,
+        theta_std=parent.theta_std, level=0.999, n_directions=1, parent=parent.id, observation_digest=digest,
+        design=[{"condition": None, "frames": 2000}, {"condition": None, "frames": 2000}],
+        prior_fingerprint=getattr(prior, "fingerprint", None), left_out=0, drawn=20_000, variables=tuple(variables))
+    observation = write_set_observation(store, cfg, name=f"{name}_observation", experiment=experiment.name,
+                                        channels=("x", "p"), variables=variables, digest=digest)
+    narrowing = set_training.Narrowing(region=region, designs=set_rounds.designs_at(region, parent),
+                                       observation=observation, record={"truth": None})
+    narrowed, _experiment = two_variable_set_posterior(store, cfg, prior, name=name, narrowing=narrowing)
+    return narrowed, parent
 
 
 def one_variable_set_posterior(store, cfg, prior, *, name: str = "one", seed: int = 7, training: "dict | None" = None):

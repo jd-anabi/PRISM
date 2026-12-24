@@ -25,7 +25,8 @@ On the processor:
     * of a posterior of two variables, the step check draws and simulates at the design's rows keeping the variables
       named, its settings holding them, a subset its training never drew refused before anything is drawn; and the
       input use draws its rows as the training draws them, each row keeping x and p or x alone, and names each
-      variable's whole a part beside the parts of its own.
+      variable's whole a part beside the parts of its own; of one narrowed around recordings of x alone, both checks
+      keep x alone, and no part of p's, or of the pair's, is among those whose use is read.
 On the card: a tiny step check and input use of the fresh posterior, 8 observations at a design of a spontaneous
 recording and a tone, and 64 rows of each draw; and a tiny input use of an average of it and a second training, 64 rows
 of each draw read by each member.
@@ -48,8 +49,8 @@ from core import cli, config, experiments, registry, rng
 from core.artifacts import ArtifactStore
 from core.experiments import Box, Recording, read_experiment
 from core.refusals import Refusal
-from core.SBI import (design_draws, hybrid, set_average, set_calibration, set_checks, set_records, set_training,
-                      statistic_sets)
+from core.SBI import (design_draws, hybrid, set_average, set_calibration, set_checks, set_records, set_rounds,
+                      set_training, statistic_sets)
 from core.SBI.set_encoder import flags_of
 from core.SBI.set_simulation import SetBatch, SetGroup
 from tests._fixtures import _prior_artifact, made_up_set_batch, two_variable_set_posterior
@@ -140,6 +141,18 @@ def two(cfg, tmp_path_factory):
     prior = store.load_prior(cfg, _prior_artifact(store, cfg, name="p").id)
     posterior, experiment = two_variable_set_posterior(store, cfg, prior, lo=1.0, hi=2.0)
     return SimpleNamespace(store=store, posterior=posterior, prior=prior, experiment=experiment)
+
+
+def _narrowed_to(cfg, two, variables):
+    """The posterior of x and p read as a narrowed one whose round was trained at two spontaneous recordings of 1,500
+    frames of the variables ``variables``, inside a region that holds every row."""
+    n = len(cfg.params_dict) + len(cfg.rescale_params)
+    region = set_rounds.SetRegion(axes=torch.eye(n, dtype=torch.float64), lo=[-1e6], hi=[1e6],
+                                  theta_mean=two.posterior.theta_mean, theta_std=two.posterior.theta_std, level=0.999,
+                                  n_directions=1, parent=two.posterior.id, observation_digest="ab" * 8,
+                                  design=({"condition": None, "frames": 1500},) * 2,
+                                  prior_fingerprint=two.prior.fingerprint, variables=variables)
+    return replace(two.posterior, region=region, accepted=["truncated"])
 
 
 # ── the classifier and the paired difference ─────────────────────────────────────────────────────────────────────────
@@ -306,10 +319,13 @@ def test_the_step_check_takes_the_designs_subset(cfg, two, monkeypatch):
     monkeypatch.setattr(set_calibration, "drawn_observations", drawn_observations)
     monkeypatch.setattr(set_calibration, "simulated_at", simulated_at)
     monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
-    for given, kept, read in (({"variables": ("x",)}, [True, False], ["x"]), ({}, [True, True], ["x", "p"])):
+    alone = _narrowed_to(cfg, two, ("x",))
+    for posterior, given, kept, read in ((two.posterior, {"variables": ("x",)}, [True, False], ["x"]),
+                                         (two.posterior, {}, [True, True], ["x", "p"]),
+                                         (alone, {}, [True, False], ["x"])):
         asked.clear()
         simulated.clear()
-        loaded = set_checks.step_check_sets(cfg, two.posterior, design, observations=4, seed=5, store=two.store,
+        loaded = set_checks.step_check_sets(cfg, posterior, design, observations=4, seed=5, store=two.store,
                                             **given)
         (designs,) = asked
         assert designs.variables == ("x", "p") and designs.kept.tolist() == [kept], given
@@ -323,15 +339,22 @@ def test_the_step_check_takes_the_designs_subset(cfg, two, monkeypatch):
         set_checks.step_check_sets(cfg, two.posterior, design, observations=4, seed=5, store=two.store,
                                    variables=("p",))
     assert refused.value.field == "variables_drawn", (refused.value.field, str(refused.value))
+    with pytest.raises(Refusal) as refused:
+        set_checks.step_check_sets(cfg, alone, design, observations=4, seed=5, store=two.store, variables=("x", "p"))
+    assert refused.value.field == "design" and "records x alone" in str(refused.value), str(refused.value)
     assert asked == [] and len(two.store.list("diagnostic")) == before
 
 
-def test_input_use_names_each_variable_a_part(cfg, two, monkeypatch):
+@pytest.mark.parametrize("narrowed", [False, True], ids=["amortized", "narrowed-to-x-alone"])
+def test_input_use_names_each_variable_a_part(cfg, two, monkeypatch, narrowed):
     """A posterior of two variables, its input use's held-out and stand-in rows drawn as its training draws them, each
     row keeping x and, as the family's keep draws it, p or not, and simulated as made up on the processor as the
     simulation reduces its own: the record names, in the encoder's order, every part the encoder reads, each
     variable's whole (``variable:x``, ``variable:p``) beside its own parts, each with its rise, a finite number, over
-    the rows read. The rows read keep x in every row and p in some and not in others."""
+    the rows read. The rows read keep x in every row and p in some and not in others. Narrowed around recordings of x
+    alone, its rows keep x and hide p in every one, and the parts named are the encoder's but p's whole, p's own and the
+    pair's, which no row reads."""
+    posterior = _narrowed_to(cfg, two, ("x",)) if narrowed else two.posterior
     drawn = []
     real = set_training.Validation.drawn
 
@@ -353,18 +376,21 @@ def test_input_use_names_each_variable_a_part(cfg, two, monkeypatch):
                         lambda *args, **kwargs: SimpleNamespace(statistics=SimpleNamespace(drop=lambda: None)))
     monkeypatch.setattr(set_checks, "_batches", batches)
     monkeypatch.setattr(set_checks.torch.cuda, "is_available", lambda: True)
-    results = set_checks.input_use_sets(cfg, two.posterior, rows=32, seed=5, store=two.store).results
-    names = [entry["part"] for entry in results["parts"]]
-    assert names == list(two.posterior.encoder.parts)
-    assert {"variable:x", "variable:p", "numbers:generic@x", "numbers:generic@p"} <= set(names), names
-    assert names.index("variable:x") < names.index("variable:p")
+    results = set_checks.input_use_sets(cfg, posterior, rows=32, seed=5, store=two.store).results
+    names, every = [entry["part"] for entry in results["parts"]], list(two.posterior.encoder.parts)
+    assert {"variable:x", "variable:p", "numbers:generic@x", "numbers:generic@p", "numbers:between@x-p",
+            "offset_scale@p"} <= set(every), every
+    hidden = {"variable:p", "numbers:generic@p", "numbers:between@x-p", "offset_scale@p"} if narrowed else set()
+    assert names == [part for part in every if part not in hidden]
+    assert every.index("variable:x") < every.index("variable:p")
     assert results["rows"]["read"] > 0
     for entry in results["parts"]:
         assert entry["rows"] + entry["left_out"] == results["rows"]["read"], entry
         assert entry["rise"] is not None and math.isfinite(entry["rise"]), entry
     kept = torch.cat([part_rows.designs.kept for validation in drawn for parts in validation.batches
                       for part_rows in parts])
-    assert len(drawn) == 2 and bool(kept[:, 0].all()) and bool(kept[:, 1].any()) and not bool(kept[:, 1].all())
+    assert len(drawn) == 2 and bool(kept[:, 0].all()) and not bool(kept[:, 1].all())
+    assert bool(kept[:, 1].any()) is not narrowed
     json.dumps(results, allow_nan=False)
 
 

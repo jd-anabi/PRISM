@@ -8,12 +8,12 @@ fewer, each in the channels' order, the posterior is read as its calibration rea
 (core/SBI/set_calibration.py): the same check's name, seed and sizes, so the same observations, truths and draws, each
 parameter's narrowing (the mean spread of its draws over the prior's, in the flow's coordinates) and coverage the
 calibration's own, and the flow's draws that are not finite warned of as the calibration warns of them. A subset its
-training never drew (``experiments.drawn_subsets``; a narrowed posterior's round drew the whole set alone) is listed as
-not readable and nothing is simulated for it. The narrowing is read against the spread the flow's coordinates were
-scaled by at training, the prior's with no time scale drawn again; the principal directions and the log ratio below
-are read against the truths as a check draws them, a time scale that takes the design's longest recording past the
-fine-step guard drawn again: at a design whose guard cuts the time scales, the time scale's narrowing reads below 1
-with nothing learned, and its directions do not. Beside the calibration's numbers, each subset read gives:
+training never drew (``set_inference.subsets_read``; a narrowed posterior's round drew the variables its observation
+records alone) is listed as not readable and nothing is simulated for it. The narrowing is read against the spread the
+flow's coordinates were scaled by at training, the prior's with no time scale drawn again; the principal directions and
+the log ratio below are read against the truths as a check draws them, a time scale that takes the design's longest
+recording past the fine-step guard drawn again: at a design whose guard cuts the time scales, the time scale's narrowing
+reads below 1 with nothing learned, and its directions do not. Beside the calibration's numbers, each subset read gives:
 
 * its principal directions (``identifiability.generalised_directions``): each observation's finite draws are read, as
   the ranking draws them, in the coordinates of the identifiability report (the flow's coordinates put back by the
@@ -50,8 +50,9 @@ training. A pair whose narrowing of q is not a number, as where every draw of it
 none of whose observations was read, reads nothing of q: lacking Y, it decides nothing for q, and the claim names it
 among the pairs lacking Y that read nothing of q; with no pair lacking Y that reads q, no claim on q is made, and q is
 listed as not judged for Y. A variable no readable pair leaves out, none lacking it reading any parameter, cannot be
-judged, and is listed so, never claimed. A narrowed posterior is read with its whole set alone, so that no pair leaves
-a variable out: it makes no claim, every variable listed as not judged, and no posterior confirms one. A claim is
+judged, and is listed so, never claimed. A narrowed posterior is read with its round's variables alone, so that no
+variable is read both with it and without it: it makes no claim, each of its round's variables listed as not judged,
+and no posterior confirms one. A claim is
 unconfirmed until a posterior trained without Y, from the same prior, on the same experiment with Y alone taken out,
 is read at every design, at the report's own recordings: confirmed when it narrows q to above t at every design, not
 confirmed when it narrows it to t or below at any, and unconfirmed while a design it could not read leaves the question
@@ -456,13 +457,11 @@ def _named(cfg, posterior, designs) -> list:
 
 def _subsets(posterior) -> tuple[list, set]:
     """Every subset of the posterior's variables, the whole set first, then fewer, each in the channels' order, and
-    those its training drew: every subset its family's keep draws (``experiments.drawn_subsets``), a narrowed
-    posterior's the whole set alone, its round keeping every variable."""
+    those its training drew: every subset its family's keep draws, a narrowed posterior's its round's alone
+    (``set_inference.subsets_read``)."""
     names = tuple(channel.name for channel in posterior.experiment.channels)
     every = [subset for count in range(len(names), 0, -1) for subset in itertools.combinations(names, count)]
-    if set_inference.narrowed_region(posterior) is not None:
-        return every, {names}
-    return every, set(experiments.drawn_subsets(replace(posterior.experiment, family=posterior.family)))
+    return every, set(set_inference.subsets_read(posterior))
 
 
 def _left_out(posterior, other) -> "str | None":
@@ -492,8 +491,8 @@ def _confirming(cfg, posterior, confirming, chosen: list) -> list:
     design it cannot be read at."""
     if confirming and set_inference.narrowed_region(posterior) is not None:
         raise Refusal(f"The posterior '{posterior.name or posterior.id}' is narrowed: it is read at its round's design "
-                      f"with the whole set of its variables alone, so that no pair leaves a variable out, and it makes "
-                      f"no claim to confirm.", field="confirm")
+                      f"with its round's variables alone, so that no variable is read both with it and without it, and "
+                      f"it makes no claim to confirm.", field="confirm")
     prior = posterior.manifest.parents.get("prior")
     held, taken = [], {}
     for other in confirming:
@@ -696,7 +695,7 @@ def report_sets(cfg, posterior, *, designs=None, threshold=None, confirming=(),
                     else {entry["name"]: entry["narrowing"] for entry in read["parameters"]})
                 if read["rarely_drawn"]:
                     rarely.add((design_name, subset))
-            own = _spreads(prior_cov, names)         # every design reads the posterior's whole set at least
+            own = _spreads(prior_cov, names)         # every design reads one set of variables at least
             spread = own if spread is None else spread
             read_designs.append({**record, "subsets": subsets,
                                  **({} if own == spread else {"spread": own})})

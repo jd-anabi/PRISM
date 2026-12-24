@@ -96,10 +96,11 @@ parameters outside the box, each parameter in turn ``OUTSIDE`` of its width past
 and the others at the box's middle, simulated at the design, one past the guard left out and counted. Each reference's
 flagged share is the share of its observations read that are flagged. The references draw from a generator of their
 own (``REFERENCES``). A narrowed posterior (core/SBI/set_rounds.py) is checked at the design its round was trained
-at alone, its observations' truths drawn inside its region as the calibration draws them, a row past the guard drawn
-again whole and counted as ``rows_redrawn`` (an amortized posterior's time scales as ``time_scales_redrawn``). Its draws
-given each observation, at a design or at a recorded observation, are the flow's own, as THE DRAWS says, not cut to the
-region: the flow was trained on rows inside it, and a draw it makes outside is simulated and judged as drawn.
+at alone, with its round's variables, its observations' truths drawn inside its region as the calibration draws them, a
+row past the guard drawn again whole and counted as ``rows_redrawn`` (an amortized posterior's time scales as
+``time_scales_redrawn``). Its draws given each observation, at a design or at a recorded observation, are the flow's
+own, as THE DRAWS says, not cut to the region: the flow was trained on rows inside it, and a draw it makes outside is
+simulated and judged as drawn.
 
 AT A RECORDED OBSERVATION. One observation an inference from sets of recordings wrote
 (``set_inference.load_set_observation``), its recordings checked against the posterior as an inference checks its own
@@ -108,9 +109,9 @@ others hidden, no other variables to be named; each refusal there is made under
 the observation, a model that is not one of one's own staying under the model. Its draws are simulated at its own
 design, at the posterior's frame interval, and each is read at that interval, the observation at its own. There is no
 verdict of a design. A narrowed posterior reads a recorded observation as an inference reads recordings
-(``set_inference.narrowed_reading``): one of another design than its round's is refused under the observation whatever
-is accepted, and one of another digest than its region's observation only with the consent to read another observation
-(``accept``).
+(``set_inference.narrowed_reading``): one of another design or of other variables than its round's is refused under the
+observation whatever is accepted, and one of another digest than its region's observation only with the consent to read
+another observation (``accept``).
 
 THE RECORD. Kind ``calibration``, its parents the posterior, the prior it was trained from and, at a recorded
 observation, the observation; its body holds its results alone, as every calibration's does: ``mode`` ``"sets"`` and
@@ -921,11 +922,12 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, vari
     """The readable predictive check of the set posterior ``posterior`` (a ``LoadedSetPosterior``), at the design the
     experiment ``design`` gives or on the recorded ``observation`` (a ``set_inference.LoadedSetObservation``), one of
     the two (the module's account): at a design, ``observations`` observations simulated on the card ``device``, each
-    recording keeping the variables ``variables`` names (every variable the posterior was trained on for None), with
-    the ``references`` judged beside them; at a recorded observation, the variables it records; ``draws`` draws of each observation (``DRAWS_A_TEST`` times its tests when
-    None), from the seed ``seed`` (one drawn and recorded when None). The record is written to ``store`` (the process's
-    store when None) under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another calibration
-    takes meanwhile), and read back.
+    recording keeping the variables ``variables`` names (for None every variable the posterior was trained on, or a
+    narrowed posterior's round's), with the ``references`` judged beside them; at a recorded observation, the variables
+    it records; ``draws`` draws of each observation (``DRAWS_A_TEST`` times its tests when None), from the seed ``seed``
+    (one drawn and recorded when None). The record is written to ``store`` (the process's store when None) under
+    ``name``, with ``note`` (``if_name_taken`` says what is done with a name another calibration takes meanwhile), and
+    read back.
 
     Refused before anything is simulated: neither a design nor an observation, under the design, or both, under the
     observation; variables named beside a recorded observation, whose variables are its own, under the variables; a
@@ -933,7 +935,8 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, vari
     device; a seed out of its range; a name that is taken; a design the posterior cannot be checked at, or that cannot
     be written as its file, under the design; the variables as an inference refuses them, under the variables and the
     variables drawn; a recorded observation the posterior cannot read, under the observation,
-    and for a narrowed posterior one of another design than its round's, under the observation, or of another digest
+    and for a narrowed posterior one of another design or of other variables than its round's, under the observation, or
+    of another digest
     than its region's without the consent to read another observation ``accept`` gives, under that consent;
     a model that is not one of one's own, under the model; fewer draws than a hundred a test, under the draws; a prior
     the posterior was trained from that cannot be read, under the posterior; and no card available, under the device.
@@ -962,6 +965,7 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, vari
     check_if_name_taken(if_name_taken)
     cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     if at_design:
+        variables = set_inference.variables_asked(posterior, variables)
         designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
         subset = experiments.subset_of(design, variables)
         channels = len(design.channels)
@@ -971,10 +975,10 @@ def predictive_check_sets(cfg, posterior, *, design=None, observation=None, vari
                     else set_inference.accepted_of(posterior))
     else:
         experiment, observed = set_inference.recorded(cfg, posterior, observation)
+        subset = experiments.subset_of(experiment, list(observation.variables) or None)
         accepted = set_inference.narrowed_reading(posterior, set_inference.slots_of(observed),
                                                   [one.label for one in observed], observation.digest, accept,
-                                                  design_field="observation")
-        subset = experiments.subset_of(experiment, list(observation.variables) or None)
+                                                  design_field="observation", variables=subset)
         channels = len(experiment.channels)
         recordings = len(observed)
     kept = len(subset)

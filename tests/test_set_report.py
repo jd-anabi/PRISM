@@ -48,6 +48,7 @@ recordings made up as the set simulation call reduces its own):
     * a narrowed posterior, its round trained at two spontaneous recordings of 1.5 s in a region of two directions, is
       read at its round's design alone with the whole set alone, the other subsets listed not readable, drawn in
       training every time, said to be the round's share, the consent it was read under recorded, and no claim made;
+      one whose round's recordings record x alone is read with x alone, and no claim is made of p;
       the prior's density there the region's, minus
       infinity outside it, less the log of the share of the prior the region keeps and of the share inside it within
       the guard, the set trainer's own two shares; and designs named for it, a confirming posterior for it and a
@@ -184,8 +185,9 @@ def _subset(design: dict, variables) -> dict:
     return next(one for one in design["subsets"] if one["variables"] == list(variables))
 
 
-def _narrowed(cfg, posterior, prior, frames: int = 1500):
-    """``posterior`` read as a narrowed one: its round trained at two spontaneous recordings of ``frames`` frames, in a
+def _narrowed(cfg, posterior, prior, frames: int = 1500, variables=()):
+    """``posterior`` read as a narrowed one: its round trained at two spontaneous recordings of ``frames`` frames, of
+    the variables ``variables`` for a posterior of several (every one for none), in a
     region of its own z-scoring along the first two parameters, each between its prior draws' 15th and 85th
     percentiles, read under the consent to read a narrowed posterior."""
     n = len(cfg.params_dict) + len(cfg.rescale_params)
@@ -198,7 +200,7 @@ def _narrowed(cfg, posterior, prior, frames: int = 1500):
                                   theta_mean=posterior.theta_mean, theta_std=posterior.theta_std, level=0.999,
                                   n_directions=2, parent=posterior.id, observation_digest="ab" * 8,
                                   design=({"condition": None, "frames": frames},) * 2,
-                                  prior_fingerprint=prior.fingerprint)
+                                  prior_fingerprint=prior.fingerprint, variables=variables)
     return replace(posterior, region=region, accepted=["truncated"])
 
 
@@ -883,6 +885,31 @@ def test_a_narrowed_posterior_is_read_at_its_rounds_design_with_the_whole_set_al
     assert loaded.results["not_judged"] == [{"variable": "x", "reason": "no readable pair leaves it out"},
                                             {"variable": "p", "reason": "no readable pair leaves it out"}]
     assert loaded.results["claims"] == []
+
+
+def test_a_narrowed_posterior_of_position_alone_is_read_with_the_position_alone(cfg, held, asked):
+    """A posterior of x and p narrowed around recordings of x alone is read at its round's design with x alone: x and p,
+    and p alone, which its round never drew, are listed not readable and nothing is simulated for them, and its share of
+    designs drawn is the round's, 1. No design was read with x and without it, so x is listed as not judged; nothing was
+    read with p, and no claim is made of it or confirmed."""
+    narrowed = _narrowed(cfg, held.two, held.prior, variables=("x",))
+    with pytest.raises(Refusal) as refused:
+        set_report.report_sets(cfg, narrowed, threshold=0.5, confirming=(held.one,), store=held.store, **_SMALL)
+    assert refused.value.field == "confirm" and "it makes no claim to confirm" in str(refused.value), str(refused.value)
+    assert asked == []
+    loaded = set_report.report_sets(cfg, narrowed, threshold=0.5, store=held.store, **_SMALL)
+    (design,) = loaded.results["designs"]
+    assert design["name"] == "round"
+    assert design["subsets"][0] == {"variables": ["x", "p"], "readable": False}
+    assert design["subsets"][2] == {"variables": ["p"], "readable": False}
+    read = design["subsets"][1]
+    assert read["variables"] == ["x"] and read["readable"] is True and read["observations"]["read"] == 3
+    assert (read["drawn_share"], read["drawn_share_of"], read["rarely_drawn"]) == (1.0, "round", False)
+    assert len(read["parameters"]) == len(cfg.params_dict) + len(cfg.rescale_params)
+    assert asked == [(held.two.id, (True, False), set_calibration.CHECK, 5)]
+    assert loaded.results["claims"] == []
+    assert loaded.results["not_judged"] == [{"variable": "x", "reason": "no readable pair leaves it out"}]
+    json.dumps(loaded.results, allow_nan=False)
 
 
 # ── on the card ──────────────────────────────────────────────────────────────────────────────────────────────────────

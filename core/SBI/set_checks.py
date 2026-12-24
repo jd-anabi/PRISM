@@ -4,15 +4,15 @@ each part of the input, how far the posterior's loss rises when each part its en
 
 THE STEP CHECK (``step_check_sets``). Observations are drawn at a design as the calibration draws its own
 (``set_calibration.drawn_observations``, the check's name ``"step"``), each recording keeping the variables named, every
-variable the posterior was trained on when none is, and hiding the others: the same truths, the same design, the same keys
-and the same starts for both steps, each time scale drawn inside the simulator's fine-step guard at half the step, so
-that every truth runs at both; the record counts the time scales drawn again past the guard at half the step
-(``time_scales_redrawn``) and, beside them, how many of those the guard at the step would have drawn again too
-(``time_scales_redrawn_at_the_step``), the rest drawn again for half the step alone. They are simulated at half the
-step (a step divisor of ``set_calibration.HALF_STEP``) and then at the step (``set_calibration.simulated_at``), each
-read by the posterior's encoder (``set_calibration.read_observations``) and let go before the next. An observation
-none of whose recordings is finite at one step or both is left out of both readings, and counted. Two readings
-follow, over the observations read:
+variable the posterior was trained on when none is (a narrowed posterior's round's), and hiding the others: the same
+truths, the same design, the same keys and the same starts for both steps, each time scale drawn inside the simulator's
+fine-step guard at half the step, so that every truth runs at both; the record counts the time scales drawn again past
+the guard at half the step (``time_scales_redrawn``) and, beside them, how many of those the guard at the step would
+have drawn again too (``time_scales_redrawn_at_the_step``), the rest drawn again for half the step alone. They are
+simulated at half the step (a step divisor of ``set_calibration.HALF_STEP``) and then at the step
+(``set_calibration.simulated_at``), each read by the posterior's encoder (``set_calibration.read_observations``) and let
+go before the next. An observation none of whose recordings is finite at one step or both is left out of both readings,
+and counted. Two readings follow, over the observations read:
     * a classifier of its own (``told_apart``) on the two representations of each observation: is it told which step
       a representation was simulated at? A pair whose representations are not all finite is left out of it and
       counted; with fewer than ``FEWEST_PAIRS`` pairs it is not trained, and the record says None;
@@ -40,20 +40,20 @@ generator) from the check's generator (the check's name ``"input use"``), torch'
 seed: the held-out rows, then the rows standing in for the training's, each row keeping the variables its draw keeps
 as a training's rows keep them, so that no subset of the variables is named. Each is simulated call by call as the trainer
 simulates its validation, the card's cached memory let go before each call, and read a training batch at a time. Each
-part the encoder reads (``SetEncoder.parts``: the learned part's response, drive and spectrogram, each chosen set's
-numbers, the offset and the log scale, the tag and the length; for a posterior of several variables, each variable's
-whole, ``variable:<name>``, beside the parts of its own and each pair's) has its mean taken over every recording of the
-stand-in rows that reads it (``SetEncoder.part_sums``), spontaneous recordings among them, a column no recording reads
-held at 0. Then each held-out row is read as it is and with each part in turn replaced by its mean, where it is read
-(``SetEncoder.forward``'s ``replaced``); its loss, the negative log density of its truth given its representation, is
-read each time. For each part: the rise of the held-out loss, the mean over the rows of the loss with the part replaced
-less the loss as it is, and its standard error over the rows (``paired_difference``), a row either of whose losses is
-not finite left out and counted. A row none of whose recordings is finite is left out of every reading, and counted.
-The rises are reported, not judged. An averaged posterior (core/SBI/set_average.py) is read member by member, since
-the input use measures what one network reads: the rows are drawn and simulated once, and each batch is read by each
-member in turn, its means its own sums over the stand-in rows, the held-out rows' truths put in its own coordinates
-(z-scored by its own mean and spread, as its flow was trained; the first member's are the average's own), and its
-loss and its rises read on its own losses. The record of one training holds its loss and its parts' rises; an
+part the encoder reads (``parts_read``, of ``SetEncoder.parts``: the learned part's response, drive and spectrogram,
+each chosen set's numbers, the offset and the log scale, the tag and the length; for a posterior of several variables,
+each variable's whole, ``variable:<name>``, beside the parts of its own and each pair's) has its mean taken over every
+recording of the stand-in rows that reads it (``SetEncoder.part_sums``), spontaneous recordings among them, a column no
+recording reads held at 0. Then each held-out row is read as it is and with each part in turn replaced by its mean,
+where it is read (``SetEncoder.forward``'s ``replaced``); its loss, the negative log density of its truth given its
+representation, is read each time. For each part: the rise of the held-out loss, the mean over the rows of the loss with
+the part replaced less the loss as it is, and its standard error over the rows (``paired_difference``), a row either of
+whose losses is not finite left out and counted. A row none of whose recordings is finite is left out of every reading,
+and counted. The rises are reported, not judged. An averaged posterior (core/SBI/set_average.py) is read member by
+member, since the input use measures what one network reads: the rows are drawn and simulated once, and each batch is
+read by each member in turn, its means its own sums over the stand-in rows, the held-out rows' truths put in its own
+coordinates (z-scored by its own mean and spread, as its flow was trained; the first member's are the average's own),
+and its loss and its rises read on its own losses. The record of one training holds its loss and its parts' rises; an
 average's holds, under ``members``, each member's place (from 1), its id, its loss and its parts' rises, in the
 average's order, and no loss of its own; the rows read are those the first member's encoder reads. The step check
 reads an average as it reads any set posterior.
@@ -65,11 +65,12 @@ it found, ``mode`` ``"sets"`` and ``what`` ``"set step"`` or ``"set input use"``
 of the results. A number that is not finite is recorded as None. A seed of None draws one and records it.
 
 A NARROWED POSTERIOR (core/SBI/set_rounds.py). Both checks draw as the calibration draws, so a narrowed posterior's
-truths and rows are drawn inside its region at its round's design (``set_calibration.row_draws``): the step check's at
-both steps, at the design its round was trained at alone, another refused under the design; the input use's held-out and
-stand-in rows at its round's design, none drawn. Their results hold, under ``accepted``, the consents it was read under,
-and count the rows drawn again whole past the guard as ``rows_redrawn`` (the step check's beside them as
-``rows_redrawn_at_the_step``) where an amortized posterior's count its time scales drawn again as
+truths and rows are drawn inside its region at its round's design and with its round's variables
+(``set_calibration.row_draws``): the step check's at both steps, at the design its round was trained at alone, another
+refused under the design; the input use's held-out and stand-in rows at its round's design, none drawn, the parts of a
+variable its round hid in every row left out of those whose use is read. Their results hold, under ``accepted``, the
+consents it was read under, and count the rows drawn again whole past the guard as ``rows_redrawn`` (the step check's
+beside them as ``rows_redrawn_at_the_step``) where an amortized posterior's count its time scales drawn again as
 ``time_scales_redrawn`` (``set_calibration.redrawn_key``). A region its truths or rows cannot be
 drawn inside is refused under the posterior (``set_calibration.drawn_inside``).
 
@@ -313,8 +314,9 @@ def step_check_sets(cfg, posterior, design, *, variables=None, observations: int
                     seed: "int | None" = None, device="cuda", name: str = "", note: str = "", store=None,
                     if_name_taken: str = "refuse"):
     """The step check of the set posterior ``posterior`` (a ``LoadedSetPosterior``) at the design the experiment
-    ``design`` gives (the module's account), each recording keeping the variables ``variables`` names (every variable
-    the posterior was trained on for None) and hiding the others, as a calibration at that subset keeps them:
+    ``design`` gives (the module's account), each recording keeping the variables ``variables`` names (for None every
+    variable the posterior was trained on, or a narrowed posterior's round's) and hiding the others, as a calibration
+    at that subset keeps them:
     ``observations`` observations simulated on the card ``device`` at half the step and at the step from the seed
     ``seed`` (one drawn and recorded when None). The record is written to ``store`` (the process's store when None)
     under ``name``, with ``note`` (``if_name_taken`` says what is done with a name another diagnostic takes meanwhile),
@@ -334,6 +336,7 @@ def step_check_sets(cfg, posterior, design, *, variables=None, observations: int
     store.assert_name_free("diagnostic", name)
     check_if_name_taken(if_name_taken)
     cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
+    variables = set_inference.variables_asked(posterior, variables)
     designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
     held_design = set_calibration.design_record(design)
@@ -469,11 +472,23 @@ def _rises(as_read: torch.Tensor, joined: dict, parts: list, said: str) -> tuple
     return loss, entries
 
 
-def parts_read(encoder, family) -> list:
+def _of_a_hidden(part: str, hidden) -> bool:
+    """Whether the encoder's part ``part`` (``SetEncoder.parts``) is of one of the variables ``hidden``: its whole, its
+    response or its spectrogram, named after it, or numbers or an offset and scale at it or at a pair that holds
+    it."""
+    _kind, _at, own = part.partition("@")
+    if own:
+        return any(name in hidden for name in own.split("-"))
+    kind, _colon, own = part.partition(":")
+    return kind in ("variable", "response", "spectrogram") and own in hidden
+
+
+def parts_read(encoder, family, hidden=()) -> list:
     """The parts of the input whose use is read, in the order the encoder ``encoder`` joins them: every one but the drive
-    of a ``family`` that drives nothing, whatever drives it names, which no recording it draws holds, so that putting its
-    mean there could change no loss."""
-    return [part for part in encoder.parts if part != "drive" or family.driven]
+    of a ``family`` that drives nothing, whatever drives it names, which no recording it draws holds, and those of the
+    variables ``hidden`` in every row, as a narrowed posterior's round hides a variable its observation does not
+    record, so that putting its mean there could change no loss."""
+    return [part for part in encoder.parts if (part != "drive" or family.driven) and not _of_a_hidden(part, hidden)]
 
 
 @public_entry
@@ -501,7 +516,10 @@ def input_use_sets(cfg, posterior, *, rows: int = ROWS, seed: "int | None" = Non
     label = posterior.name or posterior.id
     readers = _readers(posterior)
     averaged = bool(getattr(posterior, "members", ()))
-    parts = [parts_read(reader.encoder, posterior.family) for reader in readers]
+    kept = set_inference.round_variables(posterior)
+    hidden = () if kept is None else tuple(channel.name for channel in posterior.experiment.channels
+                                           if channel.name not in kept)
+    parts = [parts_read(reader.encoder, posterior.family, hidden) for reader in readers]
     log.info(f"[sets] the use of each part of the input by the posterior '{label}'"
              + (f", by each of its {len(readers)} members" if averaged else "")
              + f": {count:,} held-out rows, each of {len(parts[0])} parts replaced by its mean over {count:,} rows "

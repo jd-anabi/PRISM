@@ -109,8 +109,8 @@ from core.config import named_device
 from core.Helpers import file_manager, input_files
 from core.refusals import Refusal, default_clause, require_at_least
 from core.runs import public_entry
-from core.SBI import (clock, design_draws, identifiability, set_calibration, set_models, set_records, set_training,
-                      training_rows)
+from core.SBI import (clock, design_draws, identifiability, set_calibration, set_inference, set_models, set_records,
+                      set_training, training_rows)
 from core.SBI.design_draws import Designs
 from core.SBI.set_simulation import SetBatch, SetSimulator
 
@@ -961,13 +961,13 @@ def map_sets(cfg, posterior, design, *, variables=None, cells=None, prior_draws:
              cloud_calls: int = CLOUD_CALLS, cloud_spread: float = CLOUD_SPREAD, device="cuda", name: str = "",
              note: str = "", store=None, if_name_taken: str = "refuse"):
     """The local map of the set posterior ``posterior`` (a ``LoadedSetPosterior``) at the design the experiment
-    ``design`` gives (the module's account), each recording keeping the variables ``variables`` names (every variable
-    the posterior was trained on for None): at the cells ``cells`` names and ``prior_draws`` draws of its own prior
-    (inside its region for a narrowed one), ``replicates`` replicates a call simulated on the card ``device`` from the
-    seed ``seed`` (one drawn and recorded when None), read by ``route`` at ``step``, or by ``cloud_calls`` offsets of
-    ``cloud_spread``, by the representation of each member of an average (each with its own frames read at once), else
-    of the posterior. The record is written to ``store`` (the process's store when None) under ``name``, with
-    ``note``, and read back.
+    ``design`` gives (the module's account), each recording keeping the variables ``variables`` names (for None every
+    variable the posterior was trained on, or a narrowed posterior's round's): at the cells ``cells`` names and
+    ``prior_draws`` draws of its own prior (inside its region for a narrowed one), ``replicates`` replicates a call
+    simulated on the card ``device`` from the seed ``seed`` (one drawn and recorded when None), read by ``route`` at
+    ``step``, or by ``cloud_calls`` offsets of ``cloud_spread``, by the representation of each member of an average
+    (each with its own frames read at once), else of the posterior. The record is written to ``store`` (the process's
+    store when None) under ``name``, with ``note``, and read back.
 
     Refused before anything is simulated: replicates below 8; a route of neither kind, a step, a cloud's spread or a
     cloud's calls it cannot read by, under the route; prior draws below 0; a device that is not a card; a seed out of
@@ -983,6 +983,7 @@ def map_sets(cfg, posterior, design, *, variables=None, cells=None, prior_draws:
     store.assert_name_free("diagnostic", name)
     check_if_name_taken(if_name_taken)
     cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
+    variables = set_inference.variables_asked(posterior, variables)
     designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
     held_design = set_calibration.design_record(design)

@@ -97,7 +97,8 @@ and checked against the box, under the cell, are one truth, simulated once at th
 recordings a design gives (``set_calibration.design_of``, every refusal of it under the design), on the card, as one
 observation of a given truth (``set_calibration.simulated_truth``, its time scale held to the fine-step guard under the
 cell, its keys and its starts drawn from the generator of the check ``CELL_CHECK`` at the seed given or drawn and
-recorded), its design keeping the variables named (every channel unless some are). Its recordings, each of the
+recorded), its design keeping the variables named (every channel unless some are; for a narrowed posterior its
+round's). Its recordings, each of the
 variables kept put back in its channel's units (``set_calibration.channel_recordings``), are recordings as an inference
 is given them, at the design's frame interval, each named by its file in the observation's record,
 ``recording-<k>.npy`` (``recording_file_name``), the file an inference reads (``recording_file``): a recording that is
@@ -110,10 +111,12 @@ its text and the hash of it (``design``) and the seed (``seed``); the inference'
 The observation's recordings are the inference's own, so an inference given its files reads what this one read.
 
 A NARROWED POSTERIOR'S READING (``narrowed_reading``). A posterior a narrowing round trained (core/SBI/set_rounds.py)
-was trained inside a region drawn around one observation, at that observation's design. Recordings of another design
-(another count of recordings, or a recording under another condition, its components set otherwise among them, or of
-other frames, in their order) are refused whatever is accepted, naming the first recording that differs or the count
-(``refuse_another_design``); recordings of the same design whose digest is not the region's observation's are refused
+was trained inside a region drawn around one observation, at that observation's design and, for a posterior of several
+variables, with the variables that observation's recordings record in every row (``round_variables``). Recordings of
+another design (another count of recordings, or a recording under another condition, its components set otherwise among
+them, or of other frames, in their order) are refused whatever is accepted, naming the first recording that differs or
+the count, and so are recordings of other variables than the round's, naming both (``refuse_another_design``);
+recordings of the same design and variables whose digest is not the region's observation's are refused
 under the consent to read another observation, naming both digests, and with that consent read, warned about, and the
 consent recorded. The inference's results then hold, under ``accepted``, the consents the posterior was read under and
 that one after them; an amortized posterior's results hold no ``accepted``.
@@ -1005,6 +1008,42 @@ def narrowed_region(posterior):
     return getattr(posterior, "region", None)
 
 
+def round_variables(posterior) -> "tuple[str, ...] | None":
+    """The variables the recordings a narrowed set posterior's round was trained on record, in its experiment's order:
+    those its region names, or every one of the posterior's for a region that names none, as one of a posterior of one
+    variable names none. None for an amortized posterior, whose training drew its variables design by design."""
+    region = narrowed_region(posterior)
+    if region is None:
+        return None
+    return (tuple(getattr(region, "variables", None) or ())
+            or tuple(channel.name for channel in posterior.experiment.channels))
+
+
+def subsets_read(posterior) -> tuple[tuple[str, ...], ...]:
+    """Every subset of its variables the set posterior ``posterior`` reads recordings of: each its family draws, the
+    whole set first (``experiments.drawn_subsets``); for a narrowed posterior its round's alone
+    (``round_variables``)."""
+    held = round_variables(posterior)
+    if held is not None:
+        return (held,)
+    return experiments.drawn_subsets(replace(posterior.experiment, family=posterior.family))
+
+
+def variables_asked(posterior, variables) -> "Sequence[str] | None":
+    """The variables a check simulated for the set posterior ``posterior`` keeps, given those named, ``variables``: as
+    named; and with none named (None), its round's for a narrowed posterior of several variables, since its rows held no
+    others, else None, every variable's."""
+    if variables is not None or len(posterior.experiment.channels) == 1:
+        return variables
+    return round_variables(posterior)
+
+
+def variables_said(names: Sequence[str]) -> str:
+    """What recordings record, in words: "x alone", "x and p", "x, p and q"."""
+    names = [str(name) for name in names]
+    return f"{names[0]} alone" if len(names) == 1 else f"{', '.join(names[:-1])} and {names[-1]}"
+
+
 def slots_of(observed: Sequence) -> list[dict]:
     """The design of the recordings ``observed`` (each with its ``condition`` and its ``frames``), in their order, as a
     narrowed posterior's region holds its round's: each recording's condition record (``condition_record``) and its
@@ -1024,11 +1063,25 @@ def _slot_said(slot: dict, other: "dict | None" = None) -> str:
     return f"{what}, of {int(slot['frames']):,} frames"
 
 
-def refuse_another_design(posterior, slots: Sequence[dict], labels: Sequence[str], *, field: str) -> None:
+def refuse_other_variables(posterior, variables: Sequence[str], *, field: str) -> None:
+    """Refuse, under ``field``, recordings of the variables ``variables`` (in the experiment's order) for a narrowed
+    posterior whose round was trained on recordings of others (``round_variables``), naming both. Nothing for an
+    amortized posterior, nor for one of one variable, whose recordings can record no other."""
+    held = round_variables(posterior)
+    if held is None or len(posterior.experiment.channels) == 1 or tuple(variables) == held:
+        return
+    raise Refusal(f"The posterior '{_posterior_label(posterior)}' was narrowed around an observation that records "
+                  f"{variables_said(held)}, and the recordings given record {variables_said(variables)}: a narrowed "
+                  f"posterior reads recordings of the variables its round was trained on alone.", field=field)
+
+
+def refuse_another_design(posterior, slots: Sequence[dict], labels: Sequence[str], *, field: str,
+                          variables: Sequence[str]) -> None:
     """Refuse, under ``field``, recordings of another design (``slots``, ``slots_of``'s, each named by ``labels``) than
     the one the narrowed posterior ``posterior``'s round was trained at: another count of recordings, or a recording,
     the first that differs, under another condition (its components set otherwise among them) or of other frames, in
-    their order. Nothing for an amortized posterior."""
+    their order; or of other variables than its round's, ``variables`` those they record
+    (``refuse_other_variables``). Nothing for an amortized posterior."""
     region = narrowed_region(posterior)
     if region is None:
         return
@@ -1044,6 +1097,7 @@ def refuse_another_design(posterior, slots: Sequence[dict], labels: Sequence[str
             raise Refusal(f"{text} is {_slot_said(slot, kept)}, and the posterior '{label}' was narrowed at a design "
                           f"whose recording {number} is {_slot_said(kept, slot)}: {alone}, each recording under its "
                           f"condition and of its frames, in its order.", field=field)
+    refuse_other_variables(posterior, variables, field=field)
 
 
 def accepted_of(posterior) -> list:
@@ -1053,16 +1107,17 @@ def accepted_of(posterior) -> list:
 
 
 def narrowed_reading(posterior, slots: Sequence[dict], labels: Sequence[str], digest: str, accept, *,
-                     design_field: str) -> "list | None":
+                     design_field: str, variables: Sequence[str]) -> "list | None":
     """The consents a narrowed posterior's reading of recordings (``slots``, named by ``labels``, of the digest
-    ``digest``) records, None for an amortized posterior: recordings of another design refused under ``design_field``
-    whatever is accepted (``refuse_another_design``); recordings of another digest than the observation the region was
+    ``digest``, recording ``variables``) records, None for an amortized posterior: recordings of another design, or of
+    other variables than its round's, refused under ``design_field`` whatever is accepted
+    (``refuse_another_design``); recordings of another digest than the observation the region was
     drawn around refused under the consent to read another observation, unless ``accept`` (an ``Accept``) gives it, and
     then read, warned about and that consent recorded after the posterior's own."""
     region = narrowed_region(posterior)
     if region is None:
         return None
-    refuse_another_design(posterior, slots, labels, field=design_field)
+    refuse_another_design(posterior, slots, labels, field=design_field, variables=variables)
     accepted = accepted_of(posterior)
     if digest == region.observation_digest:
         return accepted
@@ -1207,7 +1262,8 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     taken; an observation's name that is taken or no name, under the observation's name, before any recording is read;
     a ``frame_interval`` that is not a finite number of seconds above 0 within ``INTERVAL_TOLERANCE`` of the
     training's, under the frame interval; everything ``checked`` refuses; and, for a narrowed posterior, recordings
-    of another design than its round's, under the recordings, and of another digest than its region's observation
+    of another design or of other variables than its round's, under the recordings, and of another digest than its
+    region's observation
     without the consent to read another observation, under that consent. Refused once reduced, before anything is
     drawn or written: a recording that reduces to numbers that are not all finite, under the recording."""
     store = resolve_store(store)
@@ -1217,7 +1273,8 @@ def infer_sets(cfg, posterior, experiment, recordings: Sequence[GivenRecording],
     observed = checked(cfg, posterior, experiment, recordings, frame_interval=frame_interval, variables=variables)
     subset = experiments.subset_of(experiment, variables)
     accepted = narrowed_reading(posterior, slots_of(observed), [one.label for one in observed],
-                                recordings_digest([one.trace for one in observed]), accept, design_field="recordings")
+                                recordings_digest([one.trace for one in observed]), accept, design_field="recordings",
+                                variables=subset)
     log.info(f"[sets] {len(observed)} recording{'' if len(observed) == 1 else 's'} read with the posterior "
              f"'{_posterior_label(posterior)}'" + (f", of {', '.join(subset)}" if len(experiment.channels) > 1 else "")
              + f", {n:,} samples to draw.")
@@ -1295,8 +1352,9 @@ def infer_cell_sets(cfg, posterior, design, cell, *, variables=None, seed: "int 
                     n_samples: "int | None" = None, observation_name: str = "", name: str = "", note: str = "",
                     device="cuda", store=None, if_name_taken: str = "refuse", accept=None):
     """The posterior ``posterior`` (a ``LoadedSetPosterior``) drawn from given the cell file ``cell``'s values simulated
-    at the design the experiment ``design`` gives, its recordings recording the variables ``variables`` names (every
-    channel of the design's for None; ``refuse_subset``, its refusals under their own keys), on the card ``device`` (the
+    at the design the experiment ``design`` gives, its recordings recording the variables ``variables`` names (for None
+    every channel of the design's, or a narrowed posterior's round's; ``refuse_subset``, its refusals under their own
+    keys), on the card ``device`` (the
     module's account of a cell simulated at a design), from the seed ``seed`` (one drawn and recorded when None):
     ``n_samples`` samples (``N_SAMPLES`` when
     None). The observation, its truth, its cell, its design and its seed in its source and its recordings files of its
@@ -1326,6 +1384,7 @@ def infer_cell_sets(cfg, posterior, design, cell, *, variables=None, seed: "int 
     _free_names(store, name, observation_name, if_name_taken)
     cfg = cfg.at_frame_interval(posterior.experiment.frame_interval)
     truth, cell_file = _cell_truth(cfg, cell)
+    variables = variables_asked(posterior, variables)
     designs = set_calibration.design_of(cfg, posterior, design, variables=variables)
     subset = experiments.subset_of(design, variables)
     held_design = set_calibration.design_record(design)
@@ -1341,7 +1400,8 @@ def infer_cell_sets(cfg, posterior, design, cell, *, variables=None, seed: "int 
     observed = _cell_recordings(design, set_calibration.channel_recordings(simulated.batch), cell)
     del simulated
     accepted = narrowed_reading(posterior, slots_of(observed), [one.label for one in observed],
-                                recordings_digest([one.trace for one in observed]), accept, design_field="design")
+                                recordings_digest([one.trace for one in observed]), accept, design_field="design",
+                                variables=subset)
     _say_recordings(observed, subset)
     try:
         drawn = _drawn(cfg, posterior, design, observed, n, truth=truth, variables=subset)
