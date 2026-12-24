@@ -135,15 +135,18 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   for a model a training on sets of recordings trains), the bounds file and the saved prior (each as it
   comes into use), the saved posterior (the one trained on sets of recordings that came into use last),
   the observation an inference made last and the one the narrowing round started last was drawn around,
-  the cell file (kept with its model), the mode, the design a cell is simulated at, the recordings'
-  files with their drives' kinds and frequencies, and the variables an observation's recordings record
+  the cell file (kept with its model), the mode, the set a cell is simulated at, the recordings'
+  files with their drives, each by its name, its model, its kind and its frequencies, and the variables an observation's recordings record
   (put back only for a posterior of the same variables) — plus the Training step's trainings to average
   and time for each, and the narrowing round's time for each. The recordings' amplitudes and frame
-  intervals are not remembered: they open blank at every launch. Every science knob opens at its built-in
+  intervals are not remembered: both open blank at every launch, and the frame intervals are filled
+  with that of the experiment the posterior in use was trained for only while the table holds no file
+  and no person has set them. Every science knob opens at its built-in
   value on every launch (step 1's statistic sets and learned part; the Training step's rows a pass,
   validation rows, most passes and seed; the Checks step's observations at each step and held-out rows,
-  and its report page's designs, threshold, points, draws and the map's design; the rough report's
-  variables, points and draws; the prior's sweep knobs, the region level and the directions narrowed); a
+  and its report page's sets, threshold, points, draws and the map's set; the rough report's
+  variables, points and draws; the prior's sweep knobs, the region level and the directions narrowed,
+  which open at no more than the model has parameters); a
   consent is never persisted — it is answered by the session that runs. A stale key an older build left
   in `PRISM.ini` is ignored, not restored. The plan picker is not remembered: it opens on "No plan" at
   every launch, and only the name of the plan last used with each model, and when, is kept, for the
