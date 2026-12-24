@@ -16,7 +16,7 @@ from dataclasses import dataclass
 from datetime import datetime
 
 from core.experiments import length_in
-from core.refusals import MOST_TRAININGS, default_clause
+from core.refusals import MOST_TRAININGS, default_clause, default_text
 
 from .chain import model_label
 
@@ -1185,10 +1185,12 @@ def _shown_value(value) -> str:
     return f"{value:g}" if isinstance(value, float) else str(value)
 
 
-def pressed_reading(key: str, reading: str) -> str:
+def pressed_reading(key: str, reading: str, usual=None) -> str:
     """What a press says of the setting ``key`` whose field reads ``reading``: a blank with the setting's usual value,
-    as the stage's own refusal of a blank names it; any other reading as it stands."""
-    return f"{reading[:-1]}{default_clause(key)}." if reading.endswith(" is blank.") else reading
+    as the stage's own refusal of a blank names it, or ``usual`` where the page has a usual value of its own; any other
+    reading as it stands."""
+    clause = default_clause(key) if usual is None else default_text(str(usual))
+    return f"{reading[:-1]}{clause}." if reading.endswith(" is blank.") else reading
 
 
 # ── the sixth step, the narrowing round ──
@@ -1221,6 +1223,13 @@ ROUND_RESULT_TEXT = ("The posterior made here replaces the one in use in steps 3
                      "observation.")
 ROUND_IN_USE_TEXT = "In use from step 3 on: {}, narrowed around {}."
 ROUND_CAME_FROM_TEXT = "The posterior it came from, {}, stays in Records; load it in step 3 to go back."
+#: Of a round around an observation simulated from a cell, whose truth is known: where it lies, by the directions
+#: narrowed.
+ROUND_TRUTH_INSIDE_TEXT = ("The truth the observation was simulated from lies inside the region along every direction "
+                           "narrowed, {0} of {0}.")
+ROUND_TRUTH_OUTSIDE_TEXT = ("The truth the observation was simulated from lies outside the region along {} of the {} "
+                            "directions narrowed (counted from 0, the best constrained): {}. This posterior cannot answer "
+                            "with that truth.")
 CHECK_THIS_WORDS = "Check this posterior"
 SAME_OBSERVATION_WORDS = "Run inference on the same observation"
 #: What a kept narrowing round's Resume does, as the step's list of kept rounds says it beneath them.

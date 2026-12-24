@@ -31,7 +31,7 @@ from PySide6.QtWidgets import QHBoxLayout, QLabel, QPushButton, QVBoxLayout, QWi
 from core import rng
 from core.artifacts import default_store
 from core.artifacts.store import MANIFEST
-from core.refusals import Refusal, require_at_least, require_between
+from core.refusals import Refusal, default_clause, default_text, require_at_least, require_between
 from core.SBI import truncate
 
 from ... import design, fonts, plans, record_words, set_readings, settings, style
@@ -45,8 +45,9 @@ from ...run.view import WrappedWords
 from ...step_facts import (CANNOT_BE_USED_BLOCKS, CANNOT_BE_USED_TEXT, CARRIED_TEXT, CHANGED_TO_TEXT,
                            CHECK_THIS_WORDS, DIRECTIONS_TEXT, NO_OBSERVATION_WORDS, REGION_TEXT, REGION_WARN_BELOW,
                            ROUND_CAME_FROM_TEXT, ROUND_IN_USE_TEXT, ROUND_RESUME_TEXT, ROUND_START_WORDS,
-                           ROUND_TRAININGS_TEXT, SAME_OBSERVATION_WORDS, Fact, narrows_around, pressed_reading,
-                           round_facts, round_uses, set_row_problem, set_total_words)
+                           ROUND_TRAININGS_TEXT, ROUND_TRUTH_INSIDE_TEXT, ROUND_TRUTH_OUTSIDE_TEXT,
+                           SAME_OBSERVATION_WORDS, Fact, narrows_around, pressed_reading, round_facts, round_uses,
+                           set_row_problem, set_total_words)
 from ...widgets.artifact_picker import StorePicker
 from ...widgets.ask import ask
 from ...widgets.form import HoursAndMinutes, NameAndNote
@@ -531,9 +532,10 @@ class TSNPEPanel(StepPage):
                 if count is not None and value > count:
                     found["n_directions"] = (DIRECTIONS_TEXT.format(count),) * 2
             except Refusal as refused:
-                found["n_directions"] = (f"{directions.label_text()} must be at least 1.", refused.message)
+                pressed = refused.message.replace(default_clause("n_directions"), default_text(str(directions.usual())))
+                found["n_directions"] = (f"{directions.label_text()} must be at least 1.", pressed)
         elif said is not None:
-            found["n_directions"] = (said, pressed_reading("n_directions", said))
+            found["n_directions"] = (said, pressed_reading("n_directions", said, directions.usual()))
         for key in (*_SIZES, "seed"):
             problem = self._row_problem(key)
             if problem is not None:
@@ -849,13 +851,15 @@ class TSNPEPanel(StepPage):
 
     def _say_the_result(self, made, handed) -> None:
         """The round's result, once its run has ended: the posterior in use from step 3 on and the observation it was
-        narrowed around; the posterior it came from, which stays in Records; and the next steps."""
+        narrowed around; the posterior it came from, which stays in Records; where the truth of a simulated observation
+        lies in the region (``truth_facts``); and the next steps."""
         parent, observation = (as_read(one) for one in handed) if handed else (None, None)
         said = ROUND_IN_USE_TEXT.format(record_words.label_of(made),
                                         record_words.label_of(observation) if observation else NO_OBSERVATION_WORDS)
         facts = [Fact("info", said)]
         if parent is not None:
             facts.append(Fact("info", ROUND_CAME_FROM_TEXT.format(record_words.label_of(parent))))
+        facts.extend(truth_facts(made))
         self.result.set_sentences(facts)
         self.result.set_next_steps((NextStep(CHECK_THIS_WORDS, "checks"), NextStep(SAME_OBSERVATION_WORDS, "infer")))
         name, note = self._names_handed
@@ -883,6 +887,21 @@ class TSNPEPanel(StepPage):
             row = self.form.rows["wall_s"]
             row.set_value(seconds)
             row.kept = True
+
+
+def truth_facts(made) -> tuple:
+    """Whether the truth a simulated observation was made from lies inside the region of the narrowed posterior ``made``
+    along every direction narrowed, as its record holds it, naming those it lies outside; nothing for an observation of
+    recordings, whose truth nobody knows, and for a record that does not say."""
+    held = getattr(getattr(made, "manifest", None), "body", None)
+    for key in ("training", "round", "truth"):
+        held = held.get(key) if isinstance(held, dict) else None
+    if not isinstance(held, (list, tuple)) or not held or not all(isinstance(one, dict) for one in held):
+        return ()
+    outside = [str(one.get("direction")) for one in held if one.get("inside") is not True]
+    if outside:
+        return (Fact("warn", ROUND_TRUTH_OUTSIDE_TEXT.format(len(outside), len(held), ", ".join(outside))),)
+    return (Fact("fine", ROUND_TRUTH_INSIDE_TEXT.format(len(held))),)
 
 
 class _Record:

@@ -431,7 +431,8 @@ alone, on the card, in PRISM's own tests.
 The round passes when both hold:
 
 - the truth lies inside every narrowed direction. A truth outside is a warning among the messages of
-  the round's page as it begins. The answer for each direction is in the narrowed average's record, and in
+  the round's page as it begins, and the round's result says so at its end, naming the directions it lies
+  outside, or that it lies inside every one. The numbers are in the narrowed average's record, and in
   each of its trainings': in Records, under `training`, `round`, `truth`, an entry a direction with
   `inside`;
 - its pass rule passes: "The pass rule: passed at its round's set".

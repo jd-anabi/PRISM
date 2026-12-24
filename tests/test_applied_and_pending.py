@@ -5326,6 +5326,44 @@ def test_the_round_says_its_result_and_offers_check_this_posterior(tmp_path, mon
         assert screen.session.posterior is result
 
 
+def test_the_rounds_result_says_where_the_truth_of_a_simulated_observation_lies(tmp_path, monkeypatch):
+    """A round around an observation simulated from a cell records where the truth lies along each direction narrowed: its
+    result says that it lies inside the region along every one, or names those it lies outside, one with no finite place
+    among them. A round around recordings records none, and its result says nothing of a truth."""
+    with _sixth_step(tmp_path, monkeypatch) as (_window, _screen, page, _run, _made):
+        def said(truth) -> list:
+            result = _round_posterior()
+            result.manifest.body["training"] = {"round": {"truth": truth}}
+            page._say_the_result(result, None)
+            return [(fact.kind, fact.sentence) for fact in page.result.sentences()][1:]
+
+        def along(*inside) -> list:
+            return [{"direction": at, "lo": -1.0, "hi": 1.0, "value": 0.0, "inside": one} for at, one in enumerate(inside)]
+
+        assert said(along(True, True, True)) == [
+            ("fine", "The truth the observation was simulated from lies inside the region along every direction narrowed, "
+                     "3 of 3.")]
+        assert said(along(True, False, None)) == [
+            ("warn", "The truth the observation was simulated from lies outside the region along 2 of the 3 directions "
+                     "narrowed (counted from 0, the best constrained): 1, 2. This posterior cannot answer with that "
+                     "truth.")]
+        assert said(None) == []
+
+
+def test_a_press_with_no_directions_names_the_usual_number_of_the_model_in_use(tmp_path, monkeypatch):
+    """A model of fewer parameters than the usual five directions opens the box at as many as it has: a press with the box
+    blank, or at none, names that number, not five."""
+    with _sixth_step(tmp_path, monkeypatch) as (_window, _screen, page, _run, _made):
+        row = page.form.rows["n_directions"]
+        monkeypatch.setattr(page, "_parameters", lambda: 3)
+        page._open_directions()
+        assert row.value() == 3
+        for typed, rule in (("", "is blank"), ("0", "must be at least 1; got 0")):
+            row.widget.setText(typed)
+            pressed = page.problems()["n_directions"][1]
+            assert rule in pressed and "(default 3)" in pressed and "default 5" not in pressed, pressed
+
+
 def test_the_training_steps_list_moves_to_the_rounds_posterior_after_the_round_ends(tmp_path, monkeypatch):
     """The posterior a round returns is what step 3 holds once the round's run has ended: the Training page, not in sight,
     reads nothing while the run is live nor at its end, and at its next show reads once, its list of saved posteriors
