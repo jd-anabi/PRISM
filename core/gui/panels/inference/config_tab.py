@@ -147,6 +147,9 @@ ROUGH_NOW_TEXT = "The experiment is now '{}'. Look at what this page offers, the
 #: The experiment for training: its family under it, then the variables it records (``RECORDS_TEXT``), or why it cannot
 #: be used. The line says of no family that it passed: the page holds no record of a check of it.
 FAMILY_TEXT = "Its family: {}."
+#: Under the experiment PRISM writes a model that has none, while it stands as it was written, for a model with a drive.
+FIRST_WRITTEN_TEXT = ("PRISM wrote it, for a start, and its recordings are all spontaneous: to train on recordings driven by "
+                      "{}, type an experiment of your own.")
 NO_EXPERIMENT_TEXT = "This model's folder of experiments holds no experiment file at its top."
 EXPERIMENT_OPEN, EXPERIMENT_NEW, EXPERIMENT_FIRST = "Open", "New…", "New experiment"
 #: Beside the main button for a model with no experiment that can be used, and why the step cannot take it, in words a
@@ -1010,12 +1013,25 @@ class ConfigPanel(StepPage):
 
     def _say_the_family(self) -> None:
         """The line under the experiment: the family it draws from, and the variables it records by their names in its
-        file; reads nothing."""
+        file; and of the one PRISM wrote itself, that it did, where the model has a drive that is in none of its
+        recordings. Reads nothing."""
         read, _trouble = self._experiments.get(self._experiment_shown(), (None, ""))
+        model = self.model_combo.currentText()
         self.family_line.set_text("" if read is None else " ".join(
-            (FAMILY_TEXT.format(family_words(read.family, read.frame_interval, several=set_models.has_several_drives(
-                self.model_combo.currentText()))),
-             RECORDS_TEXT.format(variables_words(channel.name for channel in read.channels)))))
+            (FAMILY_TEXT.format(family_words(read.family, read.frame_interval,
+                                             several=set_models.has_several_drives(model))),
+             RECORDS_TEXT.format(variables_words(channel.name for channel in read.channels)),
+             *self._written_by_prism(read, model))))
+
+    @staticmethod
+    def _written_by_prism(read, model: str) -> tuple:
+        """What is said of ``read``, an experiment of ``model``, where it is the one PRISM writes a model first, as it was
+        written, and the model has a drive."""
+        driven, compiled = tuple(set_models.drives_of(model) or ()), getattr(registry.get(model), "compiled", None)
+        if not driven or experiments.experiment_text(read) != experiments.experiment_text(
+                experiments.default_experiment(model, compiled.var_names[0])):
+            return ()
+        return (FIRST_WRITTEN_TEXT.format(_listed(driven)),)
 
     def _want_a_model(self, way: str) -> None:
         """One of the two ways to give PRISM a model: the window's own, as Home's."""

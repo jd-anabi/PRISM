@@ -218,6 +218,34 @@ def test_a_drive_on_the_scale_of_every_model_is_given_in_its_own_unit(models, mo
         ("v", 1e-7, 30.0)]
 
 
+def test_the_first_experiment_prism_wrote_says_so_where_the_model_has_a_drive(models):
+    """PRISM writes a model its first experiment, of spontaneous recordings alone. Under the list of step 1 it says that it
+    did, naming the drives no recording of it has, while the file stands as it was written; of one a person changed, of any
+    other, and of a model with no drive, which has nothing else to be recorded by, nothing is said."""
+    from tests._fixtures import two_drives_model
+    alone, driven, both = _saved("QUIET"), _saved("PUSHED", (("v", None),)), two_drives_model("N")
+    window = build_window()
+    window._on_user_models_changed()
+    page = window.part("inference").config_panel
+    for model, drives in ((alone, ""), (driven, "v"), (both, "F and G")):
+        folder = config.experiments_folder(model)
+        folder.mkdir(parents=True, exist_ok=True)
+        first = experiments.default_experiment(model, registry.get(model).compiled.var_names[0])
+        (folder / "default.json").write_text(experiments.experiment_text(first), encoding="utf-8")
+        _experiment(model, tuple(drives.split(" and ")) if drives else ())
+        said = (f"PRISM wrote it, for a start, and its recordings are all spontaneous: to train on recordings driven by {drives}, "
+                f"type an experiment of your own.")
+        page.model_combo.setCurrentText(model)
+        page.choose_experiment(model, "default")
+        assert (said in page.family_line.plain_text()) == bool(drives), page.family_line.plain_text()
+        page.choose_experiment(model, "bench-set")
+        assert "PRISM wrote it" not in page.family_line.plain_text()
+        changed = replace(first, recordings=(Recording(None, 5.0),))
+        (folder / "default.json").write_text(experiments.experiment_text(changed), encoding="utf-8")
+        page.choose_experiment(model, "default")
+        assert "PRISM wrote it" not in page.family_line.plain_text()
+
+
 def test_a_model_with_no_drive_is_offered_none(models):
     """A posterior trained on spontaneous recordings alone reads no driven one, so the table has no "Add a drive", no
     word on a drive of two tones, and no stop of the Tab key for either; its spontaneous recordings are as before."""
