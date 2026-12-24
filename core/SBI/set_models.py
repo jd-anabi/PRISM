@@ -145,6 +145,25 @@ def refuse_mixed_units(model: str, experiment) -> None:
         raise Refusal(why, field="experiment")
 
 
+def refuse_a_file_changed(model: str) -> None:
+    """Refuse, under the model, to begin a training of the registered ``model``, or to go on with one, while its file is not
+    the one it was registered from: the training would simulate the one that was read and name the other, and could never
+    be resumed. A model no file declares is not refused."""
+    from core import registry
+    from core.refusals import Refusal
+    path, read = registry.source_of(model) or (None, None)
+    if path is None:
+        return
+    try:
+        same = path.read_bytes() == read
+    except OSError:
+        same = False
+    if not same:
+        raise Refusal(f"The file of the model {model}, {path}, was changed or taken away since PRISM read it, and a training "
+                      f"begun now could not be resumed. Start PRISM again, so that it reads the file as it is now.",
+                      field="model")
+
+
 def _driven_by(experiment) -> tuple:
     """The drives ``experiment`` drives, those of its usual set first, then those its ranges draw."""
     return (*(component.entry_point for condition in experiment.conditions for component in condition.components),

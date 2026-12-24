@@ -907,6 +907,34 @@ def test_a_training_begun_after_a_change_prism_had_not_read_says_that_it_cannot_
     assert offer.why_not.endswith("Its record keeps no copy of that file. This one cannot be resumed."), offer.why_not
 
 
+def test_no_training_is_begun_while_the_models_file_is_not_the_one_prism_read(own, tmp_path):
+    """A model's file changed by hand while PRISM is open, or taken away: a training, one resumed and a narrowing round are
+    each refused under the model before anything is read or written, saying to start PRISM again, since a training kept then
+    would name one file and simulate the other. An inference, which keeps nothing to resume, goes on. With the file as PRISM
+    read it, each goes on."""
+    held = _loaded(own, tmp_path)
+    kept = _kept_as_stopped(own, held.cfg, held.prior, _experiment())
+    stages = held.stages(held.one)
+    begins = {"training": stages["training"], "round": stages["round"],
+              "resumed": lambda: set_average.train_averaged_sets(held.cfg, held.prior, _experiment(), store=own.store,
+                                                                 device="cpu", resume_fit=kept.id)}
+    file, before = own.folder / MODEL_FILE, _files(own.store)
+    was = file.read_bytes()
+    for now in (was + b"\n", None):
+        file.unlink() if now is None else file.write_bytes(now)
+        for stage, start in begins.items():
+            with pytest.raises(Refusal) as refused:
+                start()
+            assert (refused.value.field, str(refused.value)) == ("model", (
+                f"The file of the model {TYPED_MODEL}, {file}, was changed or taken away since PRISM read it, and a training "
+                f"begun now could not be resumed. Start PRISM again, so that it reads the file as it is now.")), stage
+        assert _files(own.store) == before
+        assert stages["inference"]().kind == "inference"
+        before = _files(own.store)
+    file.write_bytes(was)
+    _goes_on(begins)
+
+
 @pytest.mark.parametrize("edit", ["a note", "other units", "gone", "its other format"])
 def test_a_training_begun_with_the_models_own_units_goes_on_with_the_copy_its_record_keeps(own, tmp_path, edit):
     """A kept training begun with the model's own units file, that file saved again since, whatever it says now, or gone: its

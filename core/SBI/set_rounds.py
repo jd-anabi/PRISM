@@ -23,8 +23,9 @@ order), the fingerprint of the prior the parent was trained from, and the draws 
 THE ROUND (``round_sets``). The rows are drawn from the prior the parent was trained from, restricted to the region,
 nothing reweighted, every row at the observation's design, and trained on as a set training trains
 (``set_training.trained_posterior``, which says how a round's rows are drawn and checked). Before anything is drawn or
-trained, a round refuses: a level outside (0, 1), under the level; a count of directions that is not a whole number
-from 1 to the box's parameters, under the directions; a device that is not a card, under the device; a parent or an
+trained, a round refuses: a model's file that is not the one that was read, under the model
+(``set_models.refuse_a_file_changed``); a level outside (0, 1), under the level; a count of directions that is not a
+whole number from 1 to the box's parameters, under the directions; a device that is not a card, under the device; a parent or an
 observation of another model, each under its own key; a prior that is not the one the parent was trained from, under
 the prior; and a narrowed parent drawn around another observation, or at another design, under the observation, which
 no consent reads. A level below ``WARN_BELOW`` is warned about. A round resumed from its kept training resumes in the
@@ -96,7 +97,8 @@ from core.artifacts.store import Accept, check_if_name_taken, resolve_store
 from core.config import named_device
 from core.refusals import Refusal, require_at_least, require_between
 from core.runs import public_entry
-from core.SBI import design_draws, reparam, set_average, set_fit_state, set_inference, set_training, truncate
+from core.SBI import (design_draws, reparam, set_average, set_fit_state, set_inference, set_models, set_training,
+                      truncate)
 
 log = logging.getLogger(__name__)
 
@@ -346,6 +348,7 @@ def round_sets(cfg, parent, prior, observation, *, hpd_level: float = truncate.D
     Refused before the region is drawn or anything trained, as the module says; a stop or a failure once a pass is kept
     leaves the kept round, which the exception carries as ``kept_fit``, and a round of an average carries the trainings
     finished as ``finished``."""
+    set_models.refuse_a_file_changed(cfg.model)
     store = resolve_store(store)
     level = require_between("hpd_level", hpd_level, 0.0, 1.0, open_lo=True, open_hi=True)
     p = len(cfg.params_dict) + len(cfg.rescale_params)

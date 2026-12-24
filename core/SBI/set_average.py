@@ -873,7 +873,8 @@ def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=None
     Returns the average read back, or the one training's posterior.
 
     Refused before anything is read: a count of trainings that is not a whole number from 1 to ``MAX_MEMBERS``, under
-    the count; and an experiment whose drives are given in several units, under the experiment
+    the count; a model's file that is not the one that was read, under the model (``set_models.refuse_a_file_changed``);
+    and an experiment whose drives are given in several units, under the experiment
     (``set_models.refuse_mixed_units``). Refused before the first training: a seed out of its range, a name taken or no
     name, a resume beside a continuation, and a resume or a continuation that cannot be made, as the module says; and
     everything the trainer refuses, before the first training spends anything. A stop or a failure carries the ids of
@@ -883,6 +884,7 @@ def train_averaged_sets(cfg, prior, experiment, *, trainings: int = 1, sets=None
         raise Refusal(f"The count of trainings is a whole number from 1 to {MAX_MEMBERS}; got {trainings!r}.",
                       field="trainings")
     trainings = int(trainings)
+    set_models.refuse_a_file_changed(cfg.model)
     named_device(device)                        # before the experiment is read; what the device has to be is the trainer's
     cfg = cfg.at_frame_interval(experiment.frame_interval)
     set_models.refuse_mixed_units(cfg.model, experiment)
