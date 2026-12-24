@@ -951,11 +951,12 @@ class PriorPanel(StepPage):
     # ── the choices ──
     def _bounds_chosen(self, _index: int = 0) -> None:
         """Another bounds file selected: what was said of the last one goes, a plan's file that waited is no longer
-        wanted, and the limits typed by hand follow it."""
+        wanted, and the limits typed by hand follow it, unless it is the one they were loaded from, back in its folder: no
+        file holds what was typed since."""
         self.gone_line.setVisible(False)
         self.file_line.setVisible(False)
         self._stop_waiting()
-        if self.typed_tick.isChecked():
+        if self.typed_tick.isChecked() and self._grid_from != self.bounds_picker.selected_path():
             self._load_the_grid()
 
     def _typed_toggled(self, _on: bool = False) -> None:

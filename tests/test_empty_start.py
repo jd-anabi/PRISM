@@ -310,6 +310,53 @@ def test_a_model_in_use_deleted_beside_another_and_put_back_is_gone_on_from(empt
     assert not prior.next_button.isHidden() and "no longer in PRISM" not in _words(_home(window))
 
 
+def test_limits_typed_by_hand_stay_as_their_model_comes_back(empty, monkeypatch, tmp_path):
+    """Step 2's limits typed by hand, a prior in use built on them, and the model deleted beside another: no file holds those
+    limits, so they stand while it is gone, and as its folder is put back and step 2's list selects its bounds file again.
+    Nothing was changed by a person meanwhile, so neither the steps nor the rail say of any that it is not applied."""
+    from core.SBI import set_records
+    from tests._fixtures import _prior_artifact, install_config
+    app = qt_app()
+    typed_models._experiment(typed_models._saved("ANOTHER"))
+    model = typed_models._saved("MYCELL")
+    used = typed_models._in_use(model, typed_models._experiment(model), posterior=False)
+    window, screen, prior = used.window, used.screen, used.screen.prior_panel
+    screen.config_panel.model_combo.setCurrentText(model)
+    screen.config_panel.read_facts()
+    prior.on_draft_set(screen.session.draft)
+    prior.show_view("build")
+    prior.bounds_picker.restore_key("default.json")
+    prior.typed_tick.setChecked(True)
+    prior.bounds_grid._rows[("PARAM", "k")].lo.setText("0.625")
+    prior.read_facts()
+    cfg = prior._candidate
+    assert cfg.params_dict["k"][1] == (0.625, 2.0), cfg.params_dict
+    ident = _prior_artifact(default_store(), cfg, name="on_typed_limits").id
+    install_config(screen, cfg)
+    screen.session.inf_prior = set_records.load_training_prior(default_store(), cfg, ident)
+    screen.refresh_gates()
+    _shown(app, window)
+
+    def stands(when: str) -> None:
+        row = prior.bounds_grid._rows[("PARAM", "k")]
+        assert (row.lo.value_or_none(), row.hi.value_or_none(), prior.typed_tick.isChecked()) == (0.625, 2.0, True), when
+        assert screen.pending() == frozenset(), when
+        for step in STEPS:
+            page = _steps(screen)[step]
+            said = " ".join(sentence for _kind, sentence in _facts(page))
+            assert "not applied" not in said and "not applied" not in _words(page), (when, step, said)
+        assert not any("not applied" in state.rail_words for state in screen.step_states()), when
+
+    stands("typed")
+    kept = _delete(window, monkeypatch, model, tmp_path / "bin")
+    stands("the model gone")
+    shutil.move(str(kept), str(empty / "mycell"))
+    with in_front(window):
+        app.processEvents()
+    assert registry.get(model) is not None and prior.bounds_picker.key() == "default.json"
+    stands("the model back")
+
+
 def test_what_a_person_changed_since_a_model_went_stays_as_its_model_comes_back(empty, monkeypatch, tmp_path):
     """The model in use is deleted, step 1's form moves to another, and there a person chooses another experiment: that is a
     change, said as one, and stands when the model comes back. So does the form of another model applied in its place."""

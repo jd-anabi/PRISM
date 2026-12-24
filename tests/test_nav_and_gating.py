@@ -1415,6 +1415,34 @@ def test_typed_limits_survive_a_switch_and_go_with_another_file(store, typed_lis
     assert page.bounds_grid._rows[("PARAM", "k")].hi.value_or_none() == 5.0
 
 
+def test_typed_limits_stay_as_their_bounds_file_goes_and_comes_back(tmp_path, store, typed_listed, monkeypatch):
+    """The bounds file the limits typed by hand were loaded from goes from its folder and comes back, to be selected again by
+    itself: what was typed stands, for no file holds it. Another file chosen while it is away gives its own limits, and so
+    does the first one, chosen again after that."""
+    folder = _own_folder_in(tmp_path, monkeypatch)
+    screen, page = _prior_step()
+    file, aside = folder / "master.txt", tmp_path / "aside.txt"
+
+    def upper():
+        return page.bounds_grid._rows[("PARAM", "k")].hi.value_or_none()
+
+    page.typed_tick.setChecked(True)
+    page.bounds_grid._rows[("PARAM", "k")].hi.setText("4")
+    for chosen, stands in ((None, 4.0), ("master_tier1.txt", 5.0)):
+        file.rename(aside)
+        page.read_facts()
+        assert (page.bounds_picker.key(), upper()) == ("", 4.0)
+        if chosen is not None:
+            page.bounds_picker.restore_key(chosen)
+            assert upper() == stands
+            page.bounds_grid._rows[("PARAM", "k")].hi.setText("3")
+        aside.rename(file)
+        page.read_facts()
+        assert (page.bounds_picker.key(), upper()) == (chosen or "master.txt", 3.0 if chosen else stands)
+    page.bounds_picker.restore_key("master.txt")
+    assert upper() == 5.0
+
+
 def test_a_press_after_a_typed_limit_is_edited_hands_the_run_the_limits_on_the_screen(store, typed_listed):
     """The candidate is built again for other limits typed by hand: a press after a limit is edited hands the run the
     limits the screen shows, never those read when the tick was set."""
