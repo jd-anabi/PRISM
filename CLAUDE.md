@@ -90,8 +90,9 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   14 in `tests/test_set_training.py`, 3 in `tests/test_set_inference.py`, 2 in `tests/test_set_calibration.py`,
   1 in `tests/test_set_predictive.py`, 2 in `tests/test_set_checks.py`, 3 in `tests/test_set_pass_rule.py`, 5 in
   `tests/test_set_rounds.py`, 3 in `tests/test_set_average.py`, 1 in `tests/test_set_card.py`, 1 in
-  `tests/test_set_fit_drill.py`, 2 in `tests/test_set_prior.py`, 2 in `tests/test_local_map.py` and 1 in
-  `tests/test_set_report.py`; 178 in all), but they are not a
+  `tests/test_set_fit_drill.py`, 2 in `tests/test_set_prior.py`, 2 in `tests/test_local_map.py`, 1 in
+  `tests/test_set_report.py`, 1 in `tests/test_any_model.py` and 5 in `tests/test_four_models.py`; 184 in
+  all), but they are not a
   substitute: the fused simulator's read the shipped files, at small sizes; the hybrid representation's
   run its statistic sets at a real size; the set path's run its prior, its trainer, its inference, its
   checks, its pass rule, its narrowing round, its average, a training ended like a power cut by a
