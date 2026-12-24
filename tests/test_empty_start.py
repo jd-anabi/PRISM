@@ -38,6 +38,7 @@ from core.artifacts import ArtifactStore, default_store, use_store
 from core.gui.screens.artifact_screen import NONE_YET
 from core.gui.widgets.ways_in import WAYS_IN
 from core.Helpers.model_draft import Draft, save_draft
+from core.refusals import Refusal
 from tests import test_any_model_window as typed_models
 from tests._dialogs import all_asked, answer_chooser, asked, choose, forget_asked
 from tests._fixtures import build_window, qt_app
@@ -72,11 +73,13 @@ def empty(tmp_path, monkeypatch):
         registry.load_errors[:] = errors
 
 
-def _model(name: str = "FIRSTCELL", *, experiments: bool = True, rate: str = "mu*x - x^3 + F") -> str:
-    """A model of one variable saved as the window saves one, with no experiment where ``experiments`` is False; not told to
-    any window."""
+def _model(name: str = "FIRSTCELL", *, experiments: bool = True, rate: str = "mu*x - x^3 + F",
+           driven: bool = True) -> str:
+    """A model of one variable saved as the window saves one, with no experiment where ``experiments`` is False and no drive
+    where ``driven`` is; not told to any window."""
+    drives = [{"name": "F", "unit": "pN", "scale": "f_scale"}] if driven else []
     made = save_draft(Draft(name=name, variables=[{"name": "x", "drift": rate, "D": "d0", "init": 0.1}],
-                            entry_points=[{"name": "F", "unit": "pN", "scale": "f_scale"}]))
+                            entry_points=drives))
     if not experiments:
         shutil.rmtree(config.experiments_folder(made))
     registry.load_user_models()
@@ -741,6 +744,9 @@ def test_step_1_offers_both_ways_and_the_steps_after_say_they_need_a_model(empty
                                           "options.")], step
         assert not after.foot.main_button.isEnabled(), step
     assert [(state.key, state.detail) for state in screen._states][1:] == [(step, "Needs a model") for step in STEPS[1:]]
+    prior = screen.prior_panel
+    assert prior.switch_button.isHidden()                  # no prior to load or to build yet
+    assert prior.in_use_words() == ("", "Apply a model in step 1, then load a saved prior or build a new one.")
     page.ways_in.buttons[0].click()
     assert window.current_place() == ("models", "builder")
     _model()
@@ -748,6 +754,21 @@ def test_step_1_offers_both_ways_and_the_steps_after_say_they_need_a_model(empty
     window.go_to("inference", "model")
     assert page.none_block.isHidden() and page.form.isVisibleTo(page) and page.model_combo.currentText() == "FIRSTCELL"
     assert page.foot.main_button.isEnabled(), page.foot.reason.text()
+    window.go_to("inference", "prior")
+    assert not prior.switch_button.isHidden()
+
+
+@pytest.mark.parametrize("driven", [True, False], ids=["a drive", "no drive"])
+def test_step_5_asks_for_the_drives_phase_only_of_a_model_that_has_one(empty, driven):
+    """With no model applied, step 5 reads its drives from the model step 1 opens on: with none, the row of the drive's
+    phase is off the page from its first showing."""
+    _model(rate="mu*x - x^3 + F" if driven else "mu*x - x^3", driven=driven)
+    window = build_window()
+    page = window.part("inference").infer_panel
+    page.modes.set_value("recordings")
+    window.go_to("inference", "infer")
+    page.read_facts()
+    assert page.form.rows["drive_phase"].is_shown() is driven
 
 
 def test_the_rough_reports_page_closes_as_the_last_model_goes(empty, monkeypatch, tmp_path):
@@ -770,6 +791,9 @@ def test_the_rough_reports_page_closes_as_the_last_model_goes(empty, monkeypatch
         assert page.none_block.isVisibleTo(page) and page.form.isHidden()
         assert not page.foot.main_button.isEnabled() and page.first_focus() is page.ways_in.buttons[0]
         assert page.ways_in.buttons[0] in page.region_stops() and page.back not in page.region_stops()
+    page._rough_asked = True                   # a run of its report refused once the model is gone: said, no page opened
+    page._marked_elsewhere(Refusal("No such model.", field=next(iter(page.rough_page.form.rows))))
+    assert not page.rough_open and page.rough_page.isHidden() and page.none_block.isVisibleTo(page)
     _model("ANOTHER")
     window._on_user_models_changed()
     window.go_to("inference", "model")

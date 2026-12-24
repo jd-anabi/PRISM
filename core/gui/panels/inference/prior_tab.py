@@ -48,7 +48,7 @@ from core.SBI import frame_steps, set_models
 
 from ... import plans, record_words, settings, style, texts
 from ...chain import model_label
-from ...outdated import no_model
+from ...outdated import none_to_infer
 from ...reported import reported
 from ...remembered import SETS_BOUNDS_KEY, SETS_MODEL_KEY, SETS_PRIOR_KEY
 from ...run import history
@@ -57,8 +57,8 @@ from ...run.model import RunSpec
 from ...step_facts import (BOUNDS_BLOCKS, EXPERIMENT_UNREAD_BLOCKS, EXPERIMENT_UNREAD_TEXT, LOAD_WORDS,
                            NO_BOUNDS_BLOCKS, NO_BOUNDS_TEXT, NO_PRIOR_BLOCKS, NO_PRIOR_TEXT, SLOW_BLOCKS,
                            NONE_SAVED_BLOCKS, NONE_SAVED_TEXT, PRIOR_BLOCKS,
-                           NOT_HELD, NOTHING_HELD_TEXT, NOTHING_HELD_YET_TEXT, TYPED_BY_HAND, Fact, SelectionRow, bounds_words, build_words,
-                           held_value, prior_facts, prior_in_use, saved_prior_words)
+                           NOT_HELD, NOTHING_HELD_TEXT, NOTHING_HELD_YET_TEXT, TYPED_BY_HAND, Fact, SelectionRow,
+                           bounds_words, build_words, held_value, prior_facts, prior_in_use, saved_prior_words)
 from ...widgets.artifact_picker import ArtifactPicker, StorePicker
 from ...widgets.ask import ask
 from ...widgets.form import NameAndNote, TickedField
@@ -1241,7 +1241,7 @@ class PriorPanel(StepPage):
     def refresh_local_gates(self) -> None:
         """What the step holds and what follows from it, and the way on to Training once a prior is in use."""
         super().refresh_local_gates()
-        self.switch_button.setVisible(not no_model())    # with no model there is no prior to load or to build
+        self.switch_button.setVisible(not none_to_infer())    # with no model there is no prior to load or to build
         held = self._held()[1] is not None
         self.set_next(GO_TO_TRAINING if held else "", "training" if held else None)
 

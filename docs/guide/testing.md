@@ -234,7 +234,7 @@ line ends.
   it, once its model's equations have changed or other units are in use, with what differs, how to have
   the model again, and the same said on the row of a kept training before its Resume, which is held to the
   units step 1 holds as the trainer holds it.
-  `tests/test_empty_start.py` (40 tests): PRISM with no model: Home's two ways to one and the way from there
+  `tests/test_empty_start.py` (42 tests): PRISM with no model: Home's two ways to one and the way from there
   to a first result, a folder it cannot read a model in said, the first model in and the last one out, what
   every step, Records and Help say, the way from nothing to the start of a training by keys, and nothing cut
   at both sizes; a model deleted or changed, or its units alone, while a prior or a posterior made with it
@@ -1491,7 +1491,7 @@ quick check of the change rather than a gate, from the repository root:
   networks fresh, read back on the card and judged at the spontaneous pair's twin with x and p and
   with x alone at the same sizes: its entry at the twin, each subset's two checks' records named, and
   the rule unstated.
-- `tests/test_set_rounds.py`, 5: a tiny training's posterior, as above, a simulated observation at a
+- `tests/test_set_rounds.py`, 8: a tiny training's posterior, as above, a simulated observation at a
   design of a spontaneous recording and a tone of 1 s, and a round of two passes on it (a pass of 64
   rows, a validation of 32) along the parent's five best-constrained axes at 0.999: every row the
   round simulated at that design and, of each call's rows, more than 99 % read back inside the region

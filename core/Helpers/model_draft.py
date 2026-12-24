@@ -1386,7 +1386,7 @@ def _attention(draft: Draft, parameters, units: dict, texts: dict, scales: dict,
         needs = [entry["scale"]] if entry.get("scale") in units else list(inputs or ())
         missing = [one for one in needs if one not in given]
         if missing:
-            instead = (f" A range of {entry['scale']} would serve in place of {listed(inputs)}."
+            instead = (f" A bounds file written by hand may give a range of {entry['scale']} in place of {listed(inputs)}."
                        if inputs and entry.get("scale") and entry["scale"] not in units else "")
             lines.append(Line("warn", f"These ranges do not give {listed(missing)}, so a run with them cannot use the "
                                       f"drive {entry['name']}.{instead}"))

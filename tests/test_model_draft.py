@@ -1240,7 +1240,7 @@ def test_a_scale_the_ranges_lack_stays_in_the_model_file(models):
     draft.params["k"]["value"] = 1.5
     said = _said(_sound(draft))
     assert "nothing here uses" not in said and "do not give T" in said, said
-    assert "A range of f_scale would serve in place of T." in said, said
+    assert "A bounds file written by hand may give a range of f_scale in place of T." in said, said
     save_draft(draft)
     whole = {"value": 300.0, "lo": 280.0, "hi": 310.0, "unit": "K"}
     assert _rescale(name)["T"] == whole

@@ -749,8 +749,11 @@ def test_a_narrowed_posterior_of_several_variables_is_checked_with_its_rounds_va
     """A posterior of x and p narrowed around an observation of x alone is checked at its round's set as one of a single
     variable is: the pass rule and the step check are run with nothing said of the variables, and the design the step
     check and the map are handed keeps, read by the engine, x alone. The report's page offers no design, no threshold
-    and no confirming posterior."""
+    and no confirming posterior, and calls it a posterior of x alone."""
+    from types import SimpleNamespace
     from core.artifacts import default_store
+    from core.gui import check_lineage
+    from core.gui.step_facts import variables_words
     from core.SBI import set_calibration
     from tests._fixtures import (narrowed_two_variable_posterior, recording_dispatch, training_of_the_typed_model)
     with training_of_the_typed_model(tmp_path, monkeypatch, experiment="development-two") as (
@@ -774,6 +777,15 @@ def test_a_narrowed_posterior_of_several_variables_is_checked_with_its_rounds_va
         assert mapped[0] == "map_sets" and "variables" not in mapped[2]
         for _name, (_cfg, _posterior, design), _handed, _key in (stepped, mapped):
             assert set_calibration.design_of(cfg, posterior, design).kept.tolist() == [[True, False]]
+        made, said = SimpleNamespace(folder="kept", manifest={"body": {"results": {}}}), []
+        monkeypatch.setattr(check_lineage, "told_of_posterior", lambda *_asked: check_lineage.ToldRecords(made, None))
+        monkeypatch.setattr(check_lineage, "made_on", lambda _record: "24 December")
+        monkeypatch.setattr(check_lineage, "cells_since", lambda *_asked: {})
+        for shown in ("show_report", "show_map"):
+            monkeypatch.setattr(held.view, shown, lambda _results, *, made_from, **_rest: said.append(made_from))
+        page._show_told()
+        assert said == [f"The {what} of '{posterior.name}', a posterior of {variables_words(('x',))}, made on 24 December."
+                        for what in ("report", "map")]
 
 
 def test_the_timing_is_of_the_experiments_frames(tmp_path, monkeypatch):

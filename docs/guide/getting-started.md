@@ -410,8 +410,8 @@ window that is its folder's name, `bounds/default.json`, `cells/default.json` an
 `default`, unless you named them otherwise.
 
 The tool's own end-to-end run is `sets smoke`, the card test of sets of recordings: it builds a prior,
-trains a set posterior, calibrates it, checks it, infers from recordings it simulates and, for
-recordings of one variable, narrows around them. Name the model, its bounds file and its experiment, all
+trains a set posterior, calibrates it, checks it, infers from recordings it simulates and narrows
+around them. Name the model, its bounds file and its experiment, all
 three: without them it is refused, and writes nothing. Everything but the prior runs at small sizes, and
 the prior is built at its full default size, so the run takes several minutes; it needs the card:
 

@@ -216,7 +216,9 @@ the settings file.
   "offset of p", or with both for a number read off a pair, "coherence_01 of x and p".
 - **A narrowing round** shows its trainings as an averaged training does, and, for a round drawn
   around a simulated cell, warns among its messages of a truth that lies outside the region, naming the
-  directions; its record says it of every direction narrowed (`training.round.truth`).
+  directions, and says in its result whether the truth lies inside along every one; its record says it of
+  each direction narrowed (`training.round.truth`). A round of a posterior that was narrowed already asks
+  before it is resumed or continued after a reopening, since that posterior is read again.
 
 ## The inference settings
 

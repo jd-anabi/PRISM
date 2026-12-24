@@ -168,15 +168,16 @@ def step_states(session, *, live: str | None = None, stopping: bool = False, pen
     by the trainings it finished; anything offered to step 6 changes nothing of step 3. ``kept_round`` is what they
     offer step 6, the same way: a kept narrowing round to resume, or a narrowing round's average to continue.
     ``no_model`` says that PRISM holds no model a step could use, none at all or none with a parameter to infer, so that
-    with none applied step 1 has one typed or imported, and every step after it needs one. ``outdated`` is what the session holds that can no longer be gone on from, by the step that holds
-    it (``core.gui.outdated.read``): that step reads "Attention" with why, and is in hand again, and the steps after it
-    need what it is to hold in its place; one of them that holds something while the model is not what it was reads
-    "Attention" too, with what it needs beside what it holds.
+    with none applied step 1 has one typed or imported, and every step after it needs one. ``outdated`` is what the
+    session holds that can no longer be gone on from, by the step that holds it (``core.gui.outdated.read``): that step
+    reads "Attention" with why, and is in hand again, and the steps after it need what it is to hold in its place; one of
+    them that holds something while the model is not what it was reads "Attention" too, with what it needs beside what it
+    holds.
 
     For each step the first rule that holds decides: a live run, what can no longer be gone on from, what the step holds
-    with step 1 to be made good first, a change not applied, what the step holds, for steps 3 and 6 what is offered to them, which needs nothing first since a kept
-    training names its own records and a continuation loads them, what the step needs first, and last "Now" for the step
-    in hand or "To come" for any other."""
+    with step 1 to be made good first, a change not applied, what the step holds, for steps 3 and 6 what is offered to
+    them, which needs nothing first since a kept training names its own records and a continuation loads them, what the
+    step needs first, and last "Now" for the step in hand or "To come" for any other."""
     draft = getattr(session, "draft", None)
     prior = getattr(session, "inf_prior", None)
     posterior = getattr(session, "posterior", None)

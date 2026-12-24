@@ -3946,23 +3946,29 @@ def test_a_subset_never_drawn_is_refused_under_the_row_of_variables(tmp_path, mo
 def test_a_narrowed_posterior_of_several_variables_asks_for_its_rounds_variables(tmp_path, monkeypatch, variables, held,
                                                                                  given):
     """With a posterior of x and p narrowed around an observation of x alone in use, or around one of both, step 5's row
-    has its round's variables for its usual ones, and any others ticked are refused before the press, in both modes, on
+    opens on its round's variables, its usual ones, and any others ticked are refused before the press, in both modes, on
     the row and beside the button, in the engine's one sentence, naming the variables of both: the button is greyed and
-    a press starts nothing. The round's own ticked, the row says nothing more, and each run is handed them."""
+    a press starts nothing. The round's own ticked, the row says nothing more, and each run is handed them. What was
+    ticked for the posterior it was narrowed from stands as it was left once that one is back in use, and is what the
+    row is remembered by."""
     from core.artifacts import default_store
     from core.gui.step_facts import VARIABLES_BLOCKS
     from core.SBI import set_inference
     from tests._dialogs import choose
     from tests._fixtures import narrowed_two_variable_posterior, recording_dispatch
-    with _inference_on_two_variables(tmp_path, monkeypatch) as (screen, page, cfg, _posterior, _bench):
+    with _inference_on_two_variables(tmp_path, monkeypatch) as (screen, page, cfg, posterior, _bench):
         seen = recording_dispatch(monkeypatch)
+        left = ("p",) if len(variables) == 1 else ("x",)          # another choice than either round's
+        for name in ("x", "p"):
+            _tick(page, name, name in left)
         narrowed, _parent = narrowed_two_variable_posterior(default_store(), cfg, screen.session.inf_prior,
                                                             variables=variables)
         screen.session.posterior = narrowed
         screen.refresh_gates()
         page.read_facts()
         row = page.form.rows["variables"]
-        assert row.is_shown() and row.usual() == variables and list(_ticks(page)) == ["x", "p"]
+        assert row.is_shown() and row.usual() == variables
+        assert _ticks(page) == {"x": True, "p": len(variables) == 2} and row.line.words == "", row.line.words
         page.cell_picker.restore_key("master_weak.txt")
         page._names.other_name.setText("cell_1")
         for mode in ("recordings", "cell"):
@@ -3983,6 +3989,11 @@ def test_a_narrowed_posterior_of_several_variables_asks_for_its_rounds_variables
         page.main_pressed()
         (fn, args, handed), = _infer_calls(seen)
         assert fn is set_inference.infer_cell_sets and args[1] is narrowed and handed["variables"] == variables
+        assert page.variables.remembered() == {"of": ["x", "p"], "recorded": list(left)}
+        screen.session.posterior = posterior
+        screen.refresh_gates()
+        page.read_facts()
+        assert _ticks(page) == {name: name in left for name in ("x", "p")} and row.usual() == ("x", "p")
 
 
 def test_the_choice_of_variables_outlives_a_look_at_another_posterior(tmp_path, monkeypatch):
@@ -4340,6 +4351,56 @@ def test_a_kept_round_reads_which_training_of_how_many_and_resumes_in_its_region
                           "pass_rows": 32_768, "validation_rows": 4_096, "max_passes": 50, "device": "cuda",
                           "if_name_taken": "unnamed"}, handed
         assert screen.offers() and not any(key in handed for key in ("trainings", "name", "continue_after"))
+
+
+@pytest.mark.parametrize("which", ["resumed", "continued"])
+def test_a_round_of_a_narrowed_posterior_goes_on_only_with_the_consent_to_read_it(tmp_path, monkeypatch, which):
+    """A kept round, or a round of an average begun and not finished, whose posterior a round narrowed already: its Resume
+    or its Continue asks first, naming that posterior and the observation it was narrowed around. Cancel starts nothing
+    and says nothing on the row; going on starts the round, which reads the posterior in the run with the consent to read
+    a narrowed one."""
+    from core.artifacts import default_store
+    from core.SBI import set_records, set_rounds
+    from tests._dialogs import asked, choose, forget_asked
+    from tests._fixtures import (averaging_block, build_set_fit_record, recording_dispatch, set_posterior_record,
+                                 set_region_dict)
+    with _round_on_sets(tmp_path, monkeypatch) as (_screen, page, cfg, prior, posterior, cells):
+        store = default_store()
+        narrowed = set_posterior_record(store, cfg, prior=prior.id, name="first_round", amortized=False,
+                                        region=set_region_dict(level=0.9),
+                                        parents={"parent_posterior": posterior.id, "observation": cells["cell_a"]}).id
+        parents = {"parent_posterior": narrowed, "observation": cells["cell_a"]}
+        if which == "resumed":
+            ident = build_set_fit_record(store, prior=prior.id, posterior_name="second_round", parents=parents, seed=23,
+                                         region=set_region_dict(level=0.9))
+        else:
+            ident = set_posterior_record(
+                store, cfg, prior=prior.id, name="second_1", parents=parents,
+                over={("amortized",): False, ("truncation",): {"kind": "sets"},
+                      ("config", "averaging"): averaging_block(1, 3, "second"), ("config", "hpd_level"): 0.9,
+                      ("config", "n_directions"): 5}).id
+        page.read_facts()
+        button = {offer.kept: parts["resume"] for offer, parts in page._kept_rows}[ident]
+        consents = []
+        monkeypatch.setattr(set_records, "load_set_posterior", lambda _store, _cfg, ref, *, accept=None: consents.append(
+            (ref, accept is not None and accept.truncated)))
+        seen = recording_dispatch(monkeypatch)
+        choose(monkeypatch, words="Cancel")
+        button.click()
+        question = asked()
+        assert question.title == "Go on from a narrowed posterior?"
+        assert question.sentence == ("This round narrows first_round further, which was itself narrowed around the "
+                                     "observation cell_a and is valid only near that observation."), question.sentence
+        assert question.safe == question.default == "Cancel"
+        assert _round_calls(seen) == [] and page.said_on_row(ident) == ""
+        forget_asked()
+        choose(monkeypatch, words="Go on")
+        button.click()
+        (fn, args, handed), = _round_calls(seen)
+        assert fn is set_rounds.round_sets and args[1].id == narrowed
+        assert handed["resume_fit" if which == "resumed" else "continue_after"] == ident
+        args[1].read()
+        assert consents == [(narrowed, True)]
 
 
 def test_resume_of_a_round_reads_nothing_on_the_windows_thread(tmp_path, monkeypatch):

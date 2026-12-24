@@ -765,7 +765,8 @@ class ValidatePanel(StepPage):
             view.clear()
             self._shown = {}
             return
-        label, variables = record_words.label_of(posterior), variables_words(variables_of(posterior))
+        read = getattr(getattr(posterior, "region", None), "variables", None) or variables_of(posterior)
+        label, variables = record_words.label_of(posterior), variables_words(read)
         for key, show, words in (("report", view.show_report, REPORT_FROM_TEXT),
                                  ("local_map", view.show_map, MAP_FROM_TEXT)):
             told = check_lineage.told_of_posterior(key, held, kept.records, self._now, kept.files)

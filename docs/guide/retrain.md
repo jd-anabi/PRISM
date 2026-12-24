@@ -148,12 +148,12 @@ The rule is fixed in the code before the run, so the gate cannot be bent to the 
 the window changes its sizes. Its seed is drawn and recorded, and the three sets' checks all draw from
 it: the three verdicts are paired readings of one set of truths, not three independent trials.
 
-**The certification round, for one variable.** Before this posterior meets a bench recording, one
+**The certification round.** Before this posterior meets a bench recording, one
 narrowing round around a cell whose truth is known: `master_spont_tier1.txt`, simulated at "Your usual
 set". It checks end to end that a round drawn from this posterior keeps the truth inside every
 direction it narrows and passes the pass rule at its round's set
 ([Narrowing a set posterior](science.md#narrowing-a-set-posterior)). A round has run only at small
-size. For two variables the run ends with the pass rule.
+size, of one variable or of two.
 
 **The memory limit at 6 GiB.** The development runs ran at it, and a full-size simulation of the design
 before sets of recordings ran out of the card's memory without one. It caps what one batch of
@@ -502,7 +502,7 @@ typed here with that in its place.
 ## Ready, and not ready
 
 The code at this commit is ready for this run from the window, for one variable or two: the six steps
-train the average, check it by the pass rule, infer with it and, for one variable, narrow it; a training
+train the average, check it by the pass rule, infer with it and narrow it; a training
 is saved after every pass, and a kept training, an average begun or a round resumes from the window. The
 suites pin each press with the engine standing in, and run the engine itself on the card at small sizes.
 A long run is started by its owner, from the window.

@@ -227,29 +227,36 @@ class _Modes(QWidget):
 
 class _Variables(TickList):
     """The variables the recordings record: a tick box for each variable offered (``offer``), by its name. A choice is
-    kept by the variables it was made among: whenever they are offered again they are ticked as they were left, and
-    variables offered for the first time are all ticked."""
+    kept by the variables it was made among and by the round's of a narrowed posterior, apart from any other posterior's:
+    whenever both are offered again they are ticked as they were left, and offered for the first time the round's are
+    ticked, or every one with no round."""
 
     def __init__(self) -> None:
         super().__init__()
-        self._ticked: dict = {}              # by the variables offered, those ticked
+        self._ticked: dict = {}              # by the variables offered and the round's, those ticked
+        self._offered = ((), None)           # the variables offered, and the round's among them, None with no round
 
-    def offer(self, names) -> bool:
-        """Offer the variables ``names``, each ticked as it was left among them; True when they were not the ones
-        offered already."""
+    def offer(self, names, rounds=None) -> bool:
+        """Offer the variables ``names``, for a posterior narrowed by a round of the variables ``rounds`` (None for one
+        that is not), each ticked as it was left when both were offered last, the round's, or every one, the first time;
+        True when the boxes are others."""
         names = tuple(names)
-        if names == tuple(self.boxes):
+        offered = (names, None if rounds is None else tuple(rounds))
+        if offered == self._offered:
             return False
-        super().offer([(name, name) for name in names], fresh=self._ticked.get(names, names), again=True)
-        return True
+        others, self._offered = names != self._offered[0], offered
+        super().offer([(name, name) for name in names], fresh=self._ticked.get(offered, offered[1] or names), again=True)
+        return others
 
     def _toggled(self, on: bool) -> None:
-        self._ticked[tuple(self.boxes)] = self.value_or_none()
+        self._ticked[self._offered] = self.value_or_none()
         super()._toggled(on)
 
     def remembered(self) -> dict:
-        """What the row is remembered by: the variables offered and those ticked."""
-        return {"of": list(self.boxes), "recorded": list(self.value_or_none())}
+        """What the row is remembered by: the variables offered and those ticked of them for a posterior no round narrowed.
+        A narrowed one's are its round's, whatever a person ticks, and say nothing of the next posterior's."""
+        names = self._offered[0]
+        return {"of": list(names), "recorded": list(self._ticked.get((names, None), names))}
 
     def restore(self, held) -> None:
         """The choice ``remembered`` gave, held for when its variables are offered; one that cannot be read, or that no
@@ -260,7 +267,7 @@ class _Variables(TickList):
                     len(set(one)) != len(one)):
                 return
         if set(ticked) <= set(names):
-            self._ticked[tuple(names)] = tuple(name for name in names if name in ticked)
+            self._ticked[(tuple(names), None)] = tuple(name for name in names if name in ticked)
 
 
 class InferPanel(StepPage):
@@ -409,15 +416,16 @@ class InferPanel(StepPage):
     # ── the variables the recordings record ──
     def _show_the_variables(self) -> None:
         """The row of the variables recorded as the posterior in use stands: its experiment's variables, when it was
-        trained on several, every one usual, or a narrowed posterior's round's; off the page with any other, or none,
-        what was ticked kept for when they are offered again."""
+        trained on several, every one usual, or, for a narrowed posterior, its round's, which the row opens on; off the
+        page with any other, or none, what was ticked kept for when they are offered again."""
         posterior = self._set_posterior()
         names = variables_of(posterior)
         row = self.form.rows["variables"]
         row.set_shown(len(names) > 1)
         if row.is_shown():
-            row.set_usual(tuple(getattr(getattr(posterior, "region", None), "variables", None) or names))
-            if self.variables.offer(names):
+            rounds = tuple(getattr(getattr(posterior, "region", None), "variables", None) or ()) or None
+            row.set_usual(rounds or names)
+            if self.variables.offer(names, rounds):
                 self._a_stop_joined()
 
     def _show_the_drives(self) -> None:
