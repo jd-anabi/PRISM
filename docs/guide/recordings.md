@@ -605,9 +605,10 @@ sentence says what to do instead.
   "Give it in N again, or save the model under another name."
 - **A model that a record was made with stays as it is.** It opens closed, and says so ("Used by the
   training 'night run' and 2 other records, so it stays as it is."): a prior, a posterior or a kept
-  training in Records whose model it is counts. One an earlier PRISM made does not, nor one made with
-  other equations or in other units than the model has now: that one cannot be used with it whatever is
-  saved ([What a record keeps](getting-started.md#what-a-record-keeps)). Two buttons
+  training in Records whose model it is counts, one made in units chosen in step 1 for its run too. One an
+  earlier PRISM made does not, nor one made with other equations than the model has now, or in units its own
+  units file gave and gives no longer: that one cannot be used with it whatever is saved
+  ([What a record keeps](getting-started.md#what-a-record-keeps)). Two buttons
   lead on. **Save a copy…** opens every field under another name. **Add ranges…** opens the ranges
   alone, under a new name of their own, and its save writes that one bounds file: no cell, and nothing
   else changes.

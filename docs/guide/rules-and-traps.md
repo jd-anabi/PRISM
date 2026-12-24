@@ -554,10 +554,11 @@ The rules themselves are in
   `::test_each_record_a_stage_is_handed_is_held_to_the_model`, `::test_each_part_a_simulation_reads_is_told`,
   `::test_a_label_a_usual_value_or_the_format_changes_nothing` and
   `::test_a_record_without_copies_loads_as_it_did`.
-- **No training is begun on a file PRISM did not read.** A model PRISM holds stays as it was read while its
-  file may be edited, and a record copies the file as it stands: a training begun then would keep a copy of
-  equations it was not trained on. Guard: `core.SBI.set_models.refuse_a_file_changed`, which an averaged
-  training and a narrowing round call before anything is spent. Pinned by
+- **No run that trains starts on a file PRISM did not read.** A model PRISM holds stays as it was read while
+  its file may be edited. A training begun then would simulate the model as it was read, and keep a copy of
+  that, while its own record names the edited file by its digest: it could never be resumed. Guard:
+  `core.SBI.set_models.refuse_a_file_changed`, which an averaged training and a narrowing round call once, as
+  the run starts, before anything is spent. Pinned by
   `tests/test_input_copies.py::test_no_training_is_begun_while_the_models_file_is_not_the_one_prism_read`.
 - **A copy that cannot be written loses no run.** Copies are written as a record is committed, at the end
   of what may have been days; a full disk or a file held open there must not cost the result. Guard:
@@ -565,13 +566,14 @@ The rules themselves are in
   `tests/test_input_copies.py::test_a_copy_that_cannot_be_written_never_loses_the_run`.
 - **A model a record was made with is never changed.** A prior, a posterior and a kept training name
   their model by its name, and would be refused with the model as it had become. A record made with other
-  equations or units than the model has now is refused already, and holds nothing back
-  (`Use.otherwise`). Guard:
+  equations than the model has now, or in units its own units file gave and gives no longer, is refused
+  already, and holds nothing back (`Use.otherwise`); one made in units chosen for its run counts. Guard:
   `core.Helpers.model_draft.save_draft` reads the records again (`core.artifacts.used`) and writes one
   new bounds file of such a model, or refuses. Pinned by
   `tests/test_model_draft.py::test_a_used_model_gains_ranges_and_nothing_else` and
   `::test_a_model_used_since_it_was_opened_is_not_written_over`, and
-  `tests/test_input_copies.py::test_a_record_made_with_other_equations_is_no_use_of_the_model`.
+  `tests/test_input_copies.py::test_a_record_made_with_other_equations_is_no_use_of_the_model` and
+  `::test_a_record_made_in_units_chosen_for_the_run_uses_the_model`.
 - **A number is never left under another unit than the one it was typed in.** The bounds and cell
   files and an experiment's amplitudes hold bare numbers, so a change of the model's units, or of a
   drive's, would make every file that is not written in the same save say something else. Guard:
