@@ -745,6 +745,37 @@ def test_each_row_and_the_all_three_button_dispatch_their_stage(tmp_path, monkey
                             "step")
 
 
+def test_a_narrowed_posterior_of_several_variables_is_checked_with_its_rounds_variables(tmp_path, monkeypatch):
+    """A posterior of x and p narrowed around an observation of x alone is checked at its round's set as one of a single
+    variable is: the pass rule and the step check are run with nothing said of the variables, and the design the step
+    check and the map are handed keeps, read by the engine, x alone. The report's page offers no design, no threshold
+    and no confirming posterior."""
+    from core.artifacts import default_store
+    from core.SBI import set_calibration
+    from tests._fixtures import (narrowed_two_variable_posterior, recording_dispatch, training_of_the_typed_model)
+    with training_of_the_typed_model(tmp_path, monkeypatch, experiment="development-two") as (
+            screen, _training, cfg, prior):
+        posterior, _parent = narrowed_two_variable_posterior(default_store(), cfg, prior, variables=("x",))
+        screen.session.posterior = posterior
+        screen.refresh_gates()
+        page = screen.validate_panel
+        page.read_facts()
+        seen = recording_dispatch(monkeypatch)
+        assert page.blocks["pass_rule:round"].button.isVisibleTo(page)
+        page.blocks["pass_rule:round"].button.click()
+        page.informing["step"].button.click()
+        page.open_check("report")
+        held = page.report_page
+        assert [key for key, row in held.report_form.rows.items() if row.is_shown()] == []
+        held.map_button.click()
+        rule, stepped, mapped = _the_calls(seen)
+        assert rule == ("pass_rule_sets", (cfg, posterior), {"design": None, "device": "cuda"}, "pass_rule:round")
+        assert (stepped[0], stepped[2]) == ("step_check_sets", {"observations": 2000, "device": "cuda"})
+        assert mapped[0] == "map_sets" and "variables" not in mapped[2]
+        for _name, (_cfg, _posterior, design), _handed, _key in (stepped, mapped):
+            assert set_calibration.design_of(cfg, posterior, design).kept.tolist() == [[True, False]]
+
+
 def test_the_timing_is_of_the_experiments_frames(tmp_path, monkeypatch):
     """The timing of a short fit is handed the configuration at the frame interval of the experiment it trains on, as
     its file stands at the press, when step 2 made its configuration for another; the one in use stays as it is."""
