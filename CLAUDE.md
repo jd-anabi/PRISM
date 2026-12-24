@@ -204,7 +204,8 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   and confirm it with the owner; give a run's steps as on-screen controls (step, field, button);
   use the command line only for what the window cannot do, and say so when that is the case.
   `docs/guide/retrain.md` is the window route for the next full-size training, the average of three
-  trainings of the typed 3D model on sets of recordings, its pass rule and its narrowing round; it
+  trainings of a model imported or typed first, the hair bundle its example, its pass rule and its
+  narrowing round; it
   keeps on the command line only what the window cannot do (the set path's card tests, the calibration
   at half the step, git, and `nvidia-smi` while a run is live).
   - A long run has the card to itself: while one is live, no pytest (the fast gate runs its
