@@ -183,7 +183,10 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   artifact at completion and returns a `Loaded*` wrapper, except a kept training (`fit`), which is
   saved after every pass. Save is a rename;
   loading refuses a mismatch in what it compares (`docs/guide/architecture.md`'s "The artifact
-  store" lists the checks and the keys no loader compares yet — the open list's load-check audit),
+  store" lists the checks and the keys no loader compares yet — the open list's load-check audit), a
+  prior or a posterior among them for a model whose equations or units have changed since, told by the
+  record's copy (a label, a usual value, a default range or the file's format is no change; a record made
+  before copies were kept is read by its model's name),
   and `Accept(truncated, other_observation)` are the only escape hatches (each use is recorded
   downstream). No code outside `core/config.py` builds a literal `Resources/` or `Artifacts/` path
   (a test pins it).
