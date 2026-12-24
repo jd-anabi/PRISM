@@ -1943,17 +1943,22 @@ says where each rule is enforced on this path and the test that pins it.
   with so little inside the guard that a row might be drawn the most rounds over without a draw
   inside it. A check's record counts such rows drawn again as `rows_redrawn`, where an amortized
   posterior's counts its time scales drawn again as `time_scales_redrawn`.
-- **At the observation's design.** Every row a round trains on is at the observation's own design,
-  its recordings' conditions and lengths in their order: the round's posterior is valid only near that
-  observation, so nothing is spent on others. A narrowed posterior reads only recordings of that
-  design, whatever is accepted, and reads recordings other than the observation's only with the
-  consent to; its calibration, predictive check, step check and input use draw their truths from the
-  region at that design, so a flat calibration certifies it on the region only, and a region they
-  cannot draw from is refused under the posterior, whose region it is. Its narrowing is measured
-  against the region's own draws, the rows it was trained on, not against the prior's: its coordinates
-  are z-scored by the region's draws, so a narrowing of 1 is as wide as the region, not as the
-  prior. Its predictive check's draws are the flow's own, not cut to the region: a draw the flow
-  makes outside the region is simulated and judged as drawn.
+- **At the observation's design.** Every row a round trains on is at the observation's own design, its
+  recordings' conditions and lengths in their order: the round's posterior is valid only near that
+  observation, so nothing is spent on others. For a posterior of several variables every row also
+  keeps exactly the variables the observation records, though the family the parent was trained on
+  keeps some in part of its designs alone: around an observation of the position alone the open
+  probability is hidden in every row, its numbers and those between the two put to 0 as a training
+  hides them. The region's record names those variables; a parent of one variable has none to name. A
+  round of two variables has run at small sizes alone, never at full size. A narrowed posterior reads
+  only recordings of that design and of those variables, whatever is accepted, and reads recordings
+  other than the observation's only with the consent to; its calibration, predictive check, step check
+  and input use draw their truths from the region at that design, so a flat calibration certifies it
+  on the region only, and a region they cannot draw from is refused under the posterior, whose region
+  it is. Its narrowing is measured against the region's own draws, the rows it was trained on, not
+  against the prior's: its coordinates are z-scored by the region's draws, so a narrowing of 1 is as
+  wide as the region, not as the prior. Its predictive check's draws are the flow's own, not cut to
+  the region: a draw the flow makes outside the region is simulated and judged as drawn.
 - **The region's mass has a bound,** as today's: the box misses at most K(1 − q) of the posterior's
   mass, so at 99.9 % along five directions it holds at least 99.5 %.
 - **A round of an average.** An averaged posterior ([An averaged set
@@ -2079,7 +2084,8 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   whose family keeps x in every design and p in half). A design passes only when it passes with every
   subset, and where its narrowing is judged, with each; the entry of the design reads as the
   subset that decides it, the first that fails, else the whole set, and lists every subset's own. A
-  posterior of one variable has one subset, its own, and is judged as it always was.
+  posterior of one variable has one subset, its own, and is judged as it always was; a narrowed
+  posterior has one too, the variables its round's observation records.
 - **Paired, not independent.** Every design's checks draw from the rule's one seed, each check's
   streams salted by its name, so the three designs' calibrations draw largely the same truths, and
   their predictive checks the same: the three verdicts are paired readings of one set of truths, not

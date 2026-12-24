@@ -428,7 +428,8 @@ What a bench recording must be:
   Inference, has a row "Variables recorded" under "Run on", each ticked until you untick it, and one
   choice stands for every file of the table. Under it stands what a file must hold: "Each file holds a
   column for each, in this order: x, p. In a .csv they are the last columns." A set of variables the
-  training never drew is refused there, before the press.
+  training never drew is refused there, before the press, and so is, for a narrowed posterior, any but
+  the variables its round's observation records.
 - **Read the line under a `.csv`'s row before the press.** A `.csv` is read by its last columns,
   whatever its other columns are, since a time column may stand first. So a file of the wrong
   columns is read without a refusal as long as it has enough of them, and only a person can see
@@ -447,9 +448,13 @@ What a bench recording must be:
   has no such line, and neither has a `.npy`, whose columns must be the variables and no others. The
   run's own text says it again of each `.csv`, from the window and from the command line ("the last
   of its 3 columns read as x"), and so it is said of a file rewritten since the line was read.
-- **A narrowing round is for a posterior of one variable only**, whatever an observation's recordings
-  hold. One trained on several is refused under the posterior, and the window says so on step 6 before
-  the press: "A narrowing round works for a posterior of one variable only."
+- **A narrowing round keeps the variables its observation records.** Around an observation of `x` alone,
+  every recording the round trains on holds `x` and hides `p`; around one of both, every one holds both.
+  The posterior it makes reads recordings of those variables and no others: "The posterior 'x_round' was
+  narrowed around an observation that records x alone, and the recordings given record x and p: a
+  narrowed posterior reads recordings of the variables its round was trained on alone." (with your
+  posterior's name). Another round, around an observation of the other variables, is drawn from the
+  posterior that was not narrowed.
 - **Frame interval.** Nothing reads a rate from the file: each recording is read at the frame interval
   given beside it, which must be the one the posterior's experiment was trained at (the training read
   its recordings at that interval alone), and a row at another is refused

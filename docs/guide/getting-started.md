@@ -303,20 +303,20 @@ changed from the usual, kept from last time, "from plan NAME", or changed from t
    and the note it was handed are emptied and the result stays; **Run another inference** clears the
    result, keeping the rest of the form.
 6. **Narrowing round**, when you want it: it trains a second posterior for one observation only, the
-   prior cut down to the region the posterior in use finds believable there, with as many trainings
-   as that posterior averages (the step shows the count; it is never typed). It works for a
-   posterior of one variable only, and says so of any other ([The inference
-   settings](window.md#the-inference-settings)). Choose the observation (the list holds the
-   observations on sets of recordings of the model in use, and the one an inference has just made is
-   chosen once its run has ended), the **Region level** (0.999 usual; below 0.99 the step warns that
-   narrowing removes part of the prior for good) and the **Directions narrowed** (at most the
-   model's parameters), the **Time for each training** and, folded under Rarely changed, the rows of
-   a pass, the validation rows, the most passes and the seed, as on the Training step; give the new
-   posterior a Name, and press **Start the narrowing round**. "Before you start" says how long its
-   trainings may take on the card, as the Training step's does. The posterior it makes comes into
-   use at step 3 and is valid only near that observation; the posterior it came from stays in
-   Records. The result offers **Check this posterior** and **Run inference on the same
-   observation**.
+   prior cut down to the region the posterior in use finds believable there, with as many trainings as
+   that posterior averages (the step shows the count; it is never typed). With a posterior of several
+   variables the round trains on recordings of the variables the observation records, and the
+   posterior it makes reads those alone ([The inference settings](window.md#the-inference-settings)).
+   Choose the observation (the list holds the observations on sets of recordings of the model in use,
+   and the one an inference has just made is chosen once its run has ended), the **Region level**
+   (0.999 usual; below 0.99 the step warns that narrowing removes part of the prior for good) and the
+   **Directions narrowed** (at most the model's parameters), the **Time for each training** and,
+   folded under Rarely changed, the rows of a pass, the validation rows, the most passes and the seed,
+   as on the Training step; give the new posterior a Name, and press **Start the narrowing round**.
+   "Before you start" says how long its trainings may take on the card, as the Training step's does.
+   The posterior it makes comes into use at step 3 and is valid only near that observation; the
+   posterior it came from stays in Records. The result offers **Check this posterior** and **Run
+   inference on the same observation**.
 
 The name is typed before the run and the record is written under it when the run completes; there is
 no Save afterwards on any step. The names of a prior, a posterior and a narrowing round's posterior

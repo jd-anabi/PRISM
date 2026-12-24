@@ -81,7 +81,7 @@ the rail and under its own "Before you start", by this rule (`core.gui.chain`):
 | 3, Training | trains an averaged set posterior, several trainings each from its own seed, or loads a saved one; averages saved trainings | a prior |
 | 4, Checks | the pass rule at each set of recordings, which decides; the checks that inform; two tools, "Timing of a short fit" and "The card test"; and the page of the identifiability report and the local map, which inform too | a prior: the two tools need only the prior and the experiment in use, so they run before any training; the pass rule, the other checks, the report and the map also need a posterior trained on sets of recordings |
 | 5, Inference | runs the posterior in use on your recordings, grouped by drive, or on a cell simulated at one of the three sets, and writes the observation; with a posterior of several variables, asks which of them the recordings record | a posterior |
-| 6, Narrowing round | trains again inside the region the posterior gives one observation | a posterior of one variable, its prior and an observation |
+| 6, Narrowing round | trains again inside the region the posterior gives one observation | a posterior, its prior and an observation |
 
 Each step's "Before you start" lists, before anything is spent, what it uses, what it costs and what
 blocks it, the blocking lines first; the main button says why it cannot start beside it ("Cannot
@@ -257,7 +257,7 @@ the value. **Default** is the value a box opens at and a flag falls back to.
 | 4 | Points of the map, Draws from the prior (the report's page) | `identifiability map --cell`, `--prior-draws` | `map_sets(cells=, prior_draws=)` | every cell of the model that gives every parameter, and 8 draws | Where the map is read: each point is simulated many times. |
 | 4 | Map at (the report's page) | `identifiability map --design` | `map_sets(design)` | Your usual set: the experiment's own recordings | The set of recordings the map reads, with every variable the posterior was trained on; for a narrowed posterior, its round's alone. |
 | 5 | Run on | `sets infer --recording` or `--cell` | `set_inference.infer_sets` or `infer_cell_sets` | Your recordings | "Your recordings" runs the posterior on the table of recordings grouped by drive; "A simulated cell" simulates a cell file of the model in use at one of the three sets, on the card, and runs on what it simulated. |
-| 5 | Variables recorded | `sets infer --variables` | `infer_sets(variables=)`, `infer_cell_sets(variables=)` | all of them | Which of the posterior's variables every recording holds, or which the inference reads of a simulated cell; the others are hidden, as the training hid them. A set the training never drew is refused. The row stands only for a posterior of several variables. |
+| 5 | Variables recorded | `sets infer --variables` | `infer_sets(variables=)`, `infer_cell_sets(variables=)` | all of them | Which of the posterior's variables every recording holds, or which the inference reads of a simulated cell; the others are hidden, as the training hid them. A set the training never drew is refused, and with a narrowed posterior any but the variables its round's observation records. The row stands only for a posterior of several variables. |
 | 5 | Frame interval of every recording, in ms | `sets infer --frame-interval` (in s) | `GivenRecording(frame_interval=)` | the interval the posterior in use was trained for; blank with none in use | "Opens at the interval the posterior in use was trained for, until a file is chosen; fills every file's box below." Once a file is chosen the box stays as it is, whatever posterior comes into use. A launch that puts files back leaves it blank for that reason, as it does the files' own boxes and that of a file added then, until you type it. A file's own box can differ. Each must be the frame interval of the experiment the posterior was trained for. |
 | 5 | Recordings, grouped by drive | `sets infer --recording PATH=CONDITION@S`, repeated | `infer_sets(experiment, recordings)` | one blank spontaneous row | "Spontaneous recordings" first, then a group a drive, of one tone or two ("Tones at … and … Hz", with an amplitude for each), its frequency in Hz and its amplitude in the unit the model gives that drive in (blank at every launch); each file under its drive with its frame interval; **Add a file**, **Add a drive**. For a model of several drives, each group says which it is ("Driven by F"), and one whose amplitude was typed while another drive's unit stood beside it says so until the amplitude is typed again; for a posterior trained on no drive, none can be added. A recording longer than the training's are is said under its row, with the number of its first frames to keep. The files are "Numbered in the order they were made.", the place a refusal names a recording by. A `.csv` is read by its last columns, and the line under its row says which columns are read as which variable, marked Attention where the file may hold another variable there: read it before the press ([why](recordings.md#recording-files-and-drive-frequencies)). The drives are saved as a bench experiment named after the observation, `experiments/bench/<observation>.json` in the model's folder, when the inference starts ([The bench experiment](recordings.md#the-bench-experiment)). |
 | 5 | Fill the drives from a saved experiment | `sets infer --experiment bench/NAME` | `experiments.read_experiment` | none | **Fill the table** fills the drives, their kinds, frequencies, amplitudes and phase, from a bench experiment saved before, a blank file row a recording. The table holds one phase for every tone, that of the first drive filled. A drive it cannot show is left out with its recordings, and named under the list by its frequency, with why: one at another phase, one on a drive the posterior was not trained on, one that is no tone. |
@@ -278,11 +278,14 @@ Records, to be loaded in step 3 again. An inference's result offers **Check this
 the posterior's draws** (the predictive check of that observation, beneath the result), **Narrow
 around this observation** and **Run another inference**.
 
-**A narrowing round works for a posterior of one variable only.** With one of several in use, the rail
-says "Needs a posterior of one variable" of step 6, its page says "Posterior two was trained on the
-variables x and p. A narrowing round works for a posterior of one variable only." (with your
-posterior's name) and its button cannot be pressed, and an inference's result does not offer **Narrow
-around this observation**.
+**A narrowing round of several variables keeps those its observation records.** With a posterior of x
+and p in use, "Before you start" names the observation and its variables ("observation cell_b, a
+simulated cell, 20 s, of the variables x and p", or "of the variable x"), and every recording the
+round trains on holds exactly those: around an observation of x alone, every one hides p. The
+posterior it makes reads recordings of those variables and no others: step 5's "Variables recorded"
+refuses any others as they are ticked, before the press, and step 4 checks it with its round's
+variables alone. For recordings of the other variables, load the posterior it came from in step 3 and
+narrow that around an observation of them. No round of two variables has yet run at full size.
 
 **The Checks step's list.** "The pass rule" decides, a block a set of recordings: "Two spontaneous
 recordings", "Your usual set" and "The largest set" for an amortized posterior, which a record names
@@ -321,8 +324,7 @@ short fit" and "The card test", each with **Run**: they inform, and decide nothi
 trains, checks and infers at a small size on the graphics card, on the model, the bounds file and
 the experiment in use, in a scratch store that goes with it, and keeps nothing but its result in the
 run's history: it says whether your own model runs through every step before a long training does.
-For an experiment of several variables the card test leaves out the narrowing round, and its row says
-so. A timing is of the experiment it read: once that is saved with other numbers, the row reads "Not
+A timing is of the experiment it read: once that is saved with other numbers, the row reads "Not
 run yet" and says that the one before was made before the experiment changed. "What the data can tell"
 lists the two readings
 [below](#the-identifiability-report-the-map-and-the-rough-report). A check's result page offers

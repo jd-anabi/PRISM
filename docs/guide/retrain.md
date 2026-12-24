@@ -75,7 +75,7 @@ Each decision, with its reason.
 **One variable or two.** The hair bundle's folder holds both experiments. `development` records the
 bundle's position, x. `development-two` records the position and the open probability, p, in half the
 sets a training draws, and the position alone in the others, so that its posterior reads either. Two
-take longer to train as far, and cannot be narrowed afterwards:
+take longer to train as far:
 
 | | one variable, `development` | two variables, `development-two` |
 |---|---|---|
@@ -84,7 +84,7 @@ take longer to train as far, and cannot be narrowed afterwards:
 | three trainings of up to 6 hours | about 18 hours | about 18 hours |
 | passes in a training of one hour | 48 or 49 | 26 |
 | the pass rule at all three sets | about 50 minutes | about three and a half hours |
-| the narrowing round | yes | no: it takes a posterior of one variable only |
+| the narrowing round | around an observation of x | around an observation of x and p, or of x alone, and its posterior reads recordings of the same variables only |
 
 What a second variable is worth is read from two trainings, one with it and one without
 ([Was a variable worth recording?](window.md#was-a-variable-worth-recording)).
@@ -228,7 +228,7 @@ In this order. Nothing here trains, and any item can stop the run.
      look for another program on it, and tell the owner before the run.
    - **The card test**, **Run**: trains, checks and infers at a small size on the card, on this model, its
      ranges and its experiment, in a scratch store that goes with it, and keeps nothing but its result in
-     the run's history. It must pass. With two variables it leaves out the narrowing round, and says so.
+     the run's history. It must pass.
 
 6. **The revision noted.** Every record is stamped, as it is written, with the revision of PRISM's own
    code and whether the checkout had changes, the posterior at the very end of each training; so a commit
@@ -398,21 +398,24 @@ Two readings are written down, not passed:
 
 ## The certification round
 
-For a posterior of one variable. With two, step 6 says "A narrowing round works for a posterior of one
-variable only.", and the run is done.
-
-A narrowing round from the passed average, drawn around the simulated tier-1 cell at the usual set.
+A narrowing round from the passed average, drawn around the simulated tier-1 cell at the usual set. No
+round has run at full size, of one variable or of two: a round of two variables has run at small sizes
+alone, on the card, in PRISM's own tests.
 
 1. **The observation.** Step 5, Inference: "Run on" **A simulated cell**; "Cell file"
    `master_spont_tier1.txt`; "Set of recordings to simulate" "Your usual set", on which it opens; a
    "Name of the inference" and a "Name of the observation"; then **Run inference**. The result gives each
    parameter's 5 %, median and 95 % in its unit, beside its true value; its observation is the one
-   the round is drawn around. Its offers include **Narrow around this observation**.
+   the round is drawn around. Its offers include **Narrow around this observation**. With two
+   variables, "Variables recorded" stands under "Run on": leave x and p both ticked, or untick p for a
+   round of the position alone. The round keeps the variables of its observation in every recording it
+   trains on, so choose those your bench recordings hold.
 2. **The round.** Step 6, Narrowing round: "Observation" the one just made; "Region level" 0.999 and
    "Directions narrowed" 5, as they open; "Trainings: 3, as the posterior in use"; "Time for each
    training" 6 h 0 min and "Rarely changed" as on the Training step; a "Name", `tier1_round` say. Read
    its "Before you start": what it uses, the total, the memory limit, and, marked Attention, "The
    posterior made here replaces the one in use in steps 3 to 5 and is valid only near this observation."
+   With two variables what it uses names the observation's: "of the variables x and p".
    Then press **Start the narrowing round**. Its region is drawn once, from the average's draws given the
    observation, along its five best-constrained axes; then three trainings are trained in it in turn,
    each at the observation's set, and averaged into a narrowed average. Watch it as the training, against
@@ -420,9 +423,10 @@ A narrowing round from the passed average, drawn around the simulated tier-1 cel
 3. **Its pass rule.** The narrowed average comes into use on steps 3 to 5 when its run ends; its
    result offers **Check this posterior**. Step 4, Checks: **Run the pass rule at its round's set**, or
    **Run at this set** under "At its round's set". Its checks draw their truths inside the region, at the
-   round's set; its floor is reported and not judged.
+   round's set and with the round's variables; its floor is reported and not judged.
 4. Optional, **a child inference**: step 5 again on the same cell and set with the narrowed
-   posterior in use. Simulating the cell again draws new noise, so the observation is never the
+   posterior in use, with the same "Variables recorded" where there are two: any others are refused
+   there. Simulating the cell again draws new noise, so the observation is never the
    region's own, and the press asks "Run on another observation?": **Run inference anyway**. Its
    intervals are a record only: drawn on independent noise, they cannot be compared with the parent's
    interval by interval.
@@ -519,5 +523,5 @@ What has not run at full size:
 
 - anything of this from the window, or seen on a real screen;
 - a training of six hours of two variables;
-- a narrowing round, by either way: the certification round is its first;
+- a narrowing round, by either way, of one variable or of two: the certification round is its first;
 - any model but the hair bundle.
