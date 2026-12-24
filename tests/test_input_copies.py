@@ -409,22 +409,43 @@ def test_the_import_a_refusal_describes_is_an_import_that_works(own, tmp_path, u
         given = {"units_override": str(tmp_path / units)}
         (tmp_path / units).write_text(input_files.units_text(("nm", "ms", "pN", "kHz")), encoding="utf-8")
     cfg = own.cfg(**given)
-    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg, name="p").id)
+    prior = own.store.load_prior(cfg, _prior_artifact(own.store, cfg.keeping(_experiment()), name="p").id)
     _changed(own, lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"))
     with pytest.raises(Refusal) as refused:
         own.store.load_prior(own.cfg(**given), prior.id)
     said = str(refused.value)
-    how = re.search(r"put it in a folder with the record's units file, (\S+),(?: under the name (\S+),)? and a folder named "
-                    r"bounds that holds the record's bounds file, (\S+)\.$", said)
+    how = re.search(r"put it in a folder with the record's units file, (\S+),(?: under the name (\S+),)? a folder named "
+                    r"bounds that holds the record's bounds file, (\S+), and a folder named experiments that holds the "
+                    r"experiment it was made for, (\S+), with the new name written in it too\.$", said)
     assert how and how[1] == units and how[2] == (None if units == "units.txt" else "units.json"), said
     record, folder = own.store.path("prior", prior.id), tmp_path / "made as it says"
     (folder / "bounds").mkdir(parents=True)
+    (folder / "experiments").mkdir()
+    made_for = json.loads((record / how[4]).read_text(encoding="utf-8"))
+    (folder / "experiments" / how[4]).write_text(json.dumps({**made_for, "model": "EARLIERSPRING"}), encoding="utf-8")
     doc = json.loads((record / MODEL_FILE).read_text(encoding="utf-8"))
     (folder / "EARLIERSPRING.json").write_text(json.dumps({**doc, "name": "EARLIERSPRING"}), encoding="utf-8")
     (folder / (how[2] or how[1])).write_bytes((record / how[1]).read_bytes())
     (folder / "bounds" / how[3]).write_bytes((record / how[3]).read_bytes())
     found = model_import.read_folder(folder)
     assert (found.name, found.left_out) == ("EARLIERSPRING", ()), found
+
+
+def test_the_refusal_names_each_experiment_under_the_name_its_file_had(own):
+    """A record made at several experiments keeps each, and one whose file had the name of another file of the record's keeps
+    it under a longer one: the refusal names them all, and says under which name the one has to go."""
+    from core.artifacts.copies import _beside_it
+    entry = {"path": "Models/m/experiments/default.json", "sha256": "0", "copy": "default-experiment.json"}
+    inputs = {"units": {"path": "Models/m/units.txt", "sha256": "0", "copy": "units.txt"},
+              "bounds": {"path": "Models/m/bounds/default.json", "sha256": "0", "copy": "default-bounds.json"},
+              "experiment": entry, "experiment_2": {**entry, "path": "Models/m/experiments/bench.json", "copy": "bench.json"}}
+    held = "the record's units file, units.txt, a folder named bounds that holds the record's bounds file, default-bounds.json, "
+    assert _beside_it(SimpleNamespace(inputs=inputs), {}) == held + (
+        "and a folder named experiments that holds the experiments it was made for, default-experiment.json under the name "
+        "default.json and bench.json, with the new name written in each too")
+    assert _beside_it(SimpleNamespace(inputs=inputs), {"bench.json": "gone since"}) == held + (
+        "and a folder named experiments that holds the experiment it was made for, default-experiment.json under the name "
+        "default.json, with the new name written in it too")
 
 
 def test_a_refusal_says_what_an_import_needs_that_the_record_does_not_keep(own):
@@ -1246,9 +1267,14 @@ def test_a_resume_is_refused_by_the_trainings_own_identity_once_its_model_change
 # ── a copy that is not there, or not as it was ───────────────────────────────────────────────────────────────────────
 def test_a_copy_that_cannot_be_written_never_loses_the_run(own, monkeypatch, caplog):
     """A copy that cannot be written is a line in the log and a gap named in the record, which is written whole all the
-    same, with its other copies, for a record written at a run's end and for a training kept at every pass; and it loads,
-    its model told by its name as a record's without copies is."""
+    same, with its other copies, for a record written at a run's end and for a training kept at every pass; and it loads
+    while the model's file is the one it was made with. Once that is another file, what the record was made with cannot be
+    known, though the model may mean the same: a prior, a posterior and an average are refused as they are loaded and in
+    use, the steps say so, and an average begun offers no Continue. Put back, each loads again."""
     from core import runs
+    from core.gui import outdated
+    from core.gui.panels.inference import resume
+    from tests._fixtures import averaging_block, set_posterior_record
     cfg, store, whole = own.cfg(), own.store, Path.write_bytes
 
     def refuses(path, data):
@@ -1259,7 +1285,10 @@ def test_a_copy_that_cannot_be_written_never_loses_the_run(own, monkeypatch, cap
 
     monkeypatch.setattr(Path, "write_bytes", refuses)
     with pytest.warns(UserWarning, match=f"{MODEL_FILE}.*No space left"), runs.capture_run() as run_log:
-        prior = _prior_artifact(store, cfg, name="p").id
+        prior = _prior_artifact(store, cfg, name="alone").id
+        held, one, average = _trained(own)
+        first = set_posterior_record(store, cfg, prior=held.id, name="avg_1",
+                                     over={("config", "averaging"): averaging_block(1, 2, "begun")}).id
     caplog.set_level(logging.INFO, logger="core")
     session = _kept_training(store, cfg, passes=2)
     said = [r.getMessage() for r in caplog.records if MODEL_FILE in r.getMessage()]
@@ -1272,7 +1301,34 @@ def test_a_copy_that_cannot_be_written_never_loses_the_run(own, monkeypatch, cap
         assert not (folder / MODEL_FILE).exists() and (folder / "master_tier1.txt").is_file()
         assert "no copy of this file is kept" in render_manifest(m)
     assert MODEL_FILE in run_log.text() and "No space left" in (store.path("prior", prior) / "log.txt").read_text("utf-8")
-    monkeypatch.undo()
+    monkeypatch.setattr(Path, "write_bytes", whole)             # and not undo, which would take the model's folder away too
+    loads = {"prior": lambda: store.load_prior(own.cfg(), prior),
+             "one": lambda: set_records.load_set_posterior(store, own.cfg(), one.id),
+             "average": lambda: set_records.load_set_posterior(store, own.cfg(), average.id)}
+    session_ = SimpleNamespace(draft=sets_draft(), cfg=own.cfg(), inf_prior=held, posterior=one)
+    begun = store.get("posterior", first)
+    was = (own.folder / MODEL_FILE).read_bytes()
+    for edit in (None, lambda doc: doc["params"]["k"].update(value=1.0),
+                 lambda doc: doc["variables"][0].update(drift="-(x_gs + 2*k*x) + F"), None):
+        if edit is None:
+            (own.folder / MODEL_FILE).write_bytes(was)
+            registry.load_user_models()
+            assert [load() is not None for load in loads.values()] == [True] * 3
+            assert outdated.read(session_) == {} and resume.average_model_changed(store, begun) == ()
+            continue
+        _changed(own, edit)
+        for load in (*loads.values(), lambda: copies.refuse_in_use(own.cfg(), {"posterior": average})):
+            with pytest.raises(Refusal, match=f"what it held is not known: the record's copy of it, {MODEL_FILE} in .*, could "
+                                              f"not be kept when it was written"):
+                load()
+        told = outdated.read(session_)
+        assert set(told) == {"prior", "training"} and all(
+            "could not be kept when it was written" in one.sentence for one in told.values()), told
+        assert resume.average_model_changed(store, begun) == (
+            f"The file of its model {TYPED_MODEL} is not the one it was trained with, and its record's copy of that one could "
+            f"not be kept when it was written. It can be continued once the model's file is the one it was trained with.",)
+        use = used.records_by_model(store=store)[TYPED_MODEL]
+        assert {one.otherwise for one in use} == {""}, "a record whose copy cannot be compared counts by the model's name"
 
 
 def test_a_changed_copy_is_told(own):
@@ -1347,6 +1403,25 @@ def test_a_record_made_with_other_equations_is_no_use_of_the_model(own):
     own.store.delete("posterior", one.id)
     with use_store(own.store):
         assert model_draft.open_draft(TYPED_MODEL, "master_tier1").used == ()
+
+
+def test_a_record_made_in_units_chosen_for_the_run_uses_the_model(own, tmp_path):
+    """Units chosen in step 1, in a file of another folder or typed there, are the run's and not the model's: a prior made in
+    them is one of the model as it is, whose page stays closed to a change of it, and which a delete's question counts. The
+    model's own units file, saved in other units since, tells the prior made in the earlier ones apart as it did."""
+    from core.artifacts import use_store
+    from core.Helpers import model_draft
+    mine = tmp_path / "my_units.txt"
+    mine.write_text(_OTHER_WORDS, encoding="utf-8")
+    chosen = own.cfg(units_override=str(mine))
+    prior = _prior_artifact(own.store, chosen, name="chosen").id
+    assert [(use.id, use.otherwise) for use in used.records_of_model(TYPED_MODEL, store=own.store)] == [(prior, "")]
+    with use_store(own.store):
+        assert [use.id for use in model_draft.open_draft(TYPED_MODEL, "master_tier1").used] == [prior]
+    theirs = _prior_artifact(own.store, own.cfg(), name="own").id
+    (own.folder / "units.txt").write_text(_OTHER_WORDS, encoding="utf-8")
+    assert {use.id: use.otherwise for use in used.records_by_model(store=own.store)[TYPED_MODEL]} == {
+        prior: "", theirs: "units"}
 
 
 def test_the_question_before_a_delete_counts_no_record_made_with_another_model(own):

@@ -13,7 +13,12 @@ reads as it always did.
 
 The model's copy says what the record was made with (``another_model``, ``refuse_another_model``): a prior and a posterior
 mean nothing for a model whose equations or units have changed since, though it has the same name and the same parameters.
-What the two files mean is compared, never their bytes (``core.Helpers.model_store.differs``).
+What the two files mean is compared, never their bytes (``core.Helpers.model_store.differs``). Of a record whose copy could
+not be written nothing says what it was made with but the digest: it is read while the model's file is that very one.
+
+A training resumed after its experiment's file was edited, in what no training reads of it, its usual set or what it says
+of itself, leaves a posterior that holds two unlike texts of it: this copy, the one the training was begun with, and
+``experiment.json`` (``core.SBI.set_records``), the one it was resumed with, which is the one that is read.
 """
 from __future__ import annotations
 
@@ -149,7 +154,9 @@ def _beside_it(m, told: dict) -> str:
     """What an import (``model_import.read_folder``) needs in a folder beside the model file of the record of manifest
     ``m``, in words: the record's own units file and bounds file by the names of its copies, and for one it keeps no copy
     of, or none as it was written (``told``, as ``changed`` tells them), what the file has to hold. A units file is looked
-    for under one name alone, so one of another name is said to go under it."""
+    for under one name alone, so one of another name is said to go under it. Then the experiments the record was made for,
+    which a training of the model needs, those it keeps, each under the name its file had: each names its model, and an
+    import takes those of the model imported."""
     held = {}
     for key in ("units", "bounds"):
         entry = m.inputs.get(key)
@@ -161,25 +168,37 @@ def _beside_it(m, told: dict) -> str:
     else:
         name = "units.json" if PurePath(units).suffix.lower() == ".json" else "units.txt"
         first = f"the record's units file, {units}," + ("" if units.lower() == name else f" under the name {name},")
-    return first + " and a folder named bounds that holds " + (
-        f"the record's bounds file, {bounds}" if bounds else
-        "a bounds file, which gives each of its parameters two limits")
+    second = "a folder named bounds that holds " + (f"the record's bounds file, {bounds}" if bounds else
+                                                    "a bounds file, which gives each of its parameters two limits")
+    made_for = []
+    for key, entry in m.inputs.items():
+        name = entry.get("copy") if key.startswith("experiment") and isinstance(entry, dict) else None
+        if name and name not in told:
+            was = PurePath(entry["path"]).name
+            made_for.append(name if name.lower() == was.lower() else f"{name} under the name {was}")
+    if not made_for:
+        return f"{first} and {second}"
+    several = len(made_for) > 1
+    return (f"{first} {second}, and a folder named experiments that holds the experiment{'s' * several} it was made for, "
+            f"{_listed(made_for)}, with the new name written in {'each' if several else 'it'} too")
 
 
 def another_model(folder, m, model: str, units, *, made: str = "it") -> "tuple[str, str] | None":
     """How the model ``model``, as it is registered now with its numbers in ``units``, differs to a simulation from the one
     the record of manifest ``m`` in ``folder``, ``made`` in words, was made with, by the copy the record keeps of its file
     and the units it was made in: "equations" or "units", the last when the units alone do, with what differs
-    (``model_store.differs``); or "untold", the model's file being another one and the copy of no use, with why. None when
-    the two mean the same, and for a record that keeps no copy or a model no file declares, which nothing here tells."""
+    (``model_store.differs``); or "untold", the model's file being another one and the copy of no use, with why: gone, changed,
+    or never kept, since it could not be written. None when the two mean the same, and for a record made before copies were
+    kept or a model no file declares, which nothing here tells."""
     from core import registry
     from core.Helpers import model_store
     entry, spec = m.inputs.get(prov.MODEL_FILE), registry.get(model)
-    name = entry.get("copy") if isinstance(entry, dict) else None
-    if not name or spec is None or spec.source is None:
+    if not isinstance(entry, dict) or "copy" not in entry or spec is None or spec.source is None:
         return None
-    was = spec.source
+    was, name = spec.source, entry["copy"]
     if hashlib.sha256(was).hexdigest() != entry.get("sha256"):
+        if not name:
+            return "untold", "could not be kept when it was written"
         try:
             was = (Path(folder) / name).read_bytes()
         except OSError:
@@ -214,9 +233,10 @@ def refuse_another_model(folder, m, cfg, *, what: str, field: str, in_use: bool 
     label = f"{what.capitalize()} '{m.name or m.id}'"
     kind, said = another_model(folder, m, cfg.model, cfg.units_dict, made=f"this {what}") or ("", "")
     if kind == "untold":
-        raise Refusal(f"{label} was made with another file of the model {cfg.model} than the one in use, and what that one "
-                      f"said cannot be told: the record's copy of it, {name} in {folder}, {said}. It can be used again once "
-                      f"the model's file is the one it was made with.", field=field)
+        named = name or PurePath(entry["path"]).name
+        raise Refusal(f"{label} was made with another file of the model {cfg.model} than the one in use, and what it held is "
+                      f"not known: the record's copy of it, {named} in {folder}, {said}. It can be used again once the model's "
+                      f"file is the one it was made with.", field=field)
     if kind == "units":
         raise Refusal(f"{label} was made in other units than those in use: {said}. It was made in "
                       f"{_listed(m.config['units'])}, and {_listed(cfg.units_dict)} are in use. It can be used again once "

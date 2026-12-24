@@ -5,8 +5,8 @@ A record names its model by its name, so a model that goes leaves its records be
 name to be used again: a page that offers to delete a model says so of one that was used. A record an earlier PRISM made
 is no use of a model, since nothing can use it.
 
-A record keeps a copy of its model's file too, and one made with other equations than the model has now, or in other units,
-is told apart (``Use.otherwise``): it cannot be used with the model as it is, and holds the one it was made with, so that it
+A record keeps a copy of its model's file too, and one made with other equations than the model has now, or in other units
+than its own units file gave then, is told apart (``Use.otherwise``): it cannot be used with the model as it is, and holds the one it was made with, so that it
 is no reason against changing the model (``records_of_model``). One that keeps no copy, or whose copy cannot be compared,
 counts by the model's name.
 
@@ -26,6 +26,7 @@ from dataclasses import dataclass, replace
 from core import config, experiments, registry
 from core.Helpers import file_manager, model_store
 
+from . import copies
 from . import provenance as prov
 from .store import ArtifactStore, resolve_store
 
@@ -98,15 +99,17 @@ class _ReadOnce(ArtifactStore):
         return self._models[name]
 
     def _otherwise(self, folder, m) -> str:
-        """``Use.otherwise`` of the record of manifest ``m`` in ``folder``. Its units count where they were its model's
-        units file's, whose copy it then keeps, and not where they were typed for the run."""
+        """``Use.otherwise`` of the record of manifest ``m`` in ``folder``. Its units count where they were read from its
+        model's own units file, whose copy it then keeps, and not where another file was chosen for the run, or they were
+        typed for it: those are no units of the model's."""
         entry, now = m.inputs.get(prov.MODEL_FILE), self._model_now(str(m.config.get("model")).upper())
         name = entry.get("copy") if isinstance(entry, dict) else None
         if now is None or not name:
             return ""
         source, words = now
         units = m.inputs.get("units")
-        held = tuple(m.config.get("units") or ()) if isinstance(units, dict) and units.get("copy") else ()
+        theirs = isinstance(units, dict) and units.get("copy") and copies.models_own_units(units, m.config.get("model"))
+        held = tuple(m.config.get("units") or ()) if theirs else ()
         try:
             data = (folder / name).read_bytes()
             if hashlib.sha256(data).hexdigest() != entry.get("sha256"):
@@ -135,10 +138,10 @@ class _ReadOnce(ArtifactStore):
         _folder, manifest = self._record(use.kind, use.id)
         if use.kind == "posterior":
             members = manifest.body["training"]["averaged"]["members"] if use.average else [{"id": use.id}]
-            copies = [self._copy(one.get("id")) for one in members if isinstance(one, dict)]
-            if text in copies:
+            texts = [self._copy(one.get("id")) for one in members if isinstance(one, dict)]
+            if text in texts:
                 return use
-            if not use.average or any(copy is not None for copy in copies):
+            if not use.average or any(one is not None for one in texts):
                 return None
         block, key = ("identity", "family") if use.kind == "fit" else ("conditioning", "experiment")
         held, document = (manifest.body.get(block) or {}).get(key) or {}, json.loads(text)

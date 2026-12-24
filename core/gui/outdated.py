@@ -34,9 +34,9 @@ UNITS_HEADING = "Next: apply the model and options again"
 OTHER_WORDS = "Model changed"
 OTHER_BLOCKS = "the {} in use was made with another model"
 OTHER_TEXT = ("The {} in use, {}, was made with the model {} as it was then, and that model is another one now: {}. Make or "
-              "load another, or give the model back what it said.")
-UNTOLD_TEXT = ("The {} in use, {}, was made with another file of the model {} than there is now, and what that one said cannot "
-               "be told: the record's copy of it {}. Make or load another, or give the model back the file it was made with.")
+              "load another, or change the model back to what it was.")
+UNTOLD_TEXT = ("The {} in use, {}, was made with another file of the model {} than there is now, and what it held is not known: "
+               "the record's copy of it {}. Make or load another, or put the file it was made with back.")
 OTHER_UNITS_WORDS, OTHER_UNITS_BLOCKS = "In other units", "the {} in use was made in other units"
 OTHER_UNITS_TEXT = ("The {} in use, {}, was made in other units than those in use: {}. Make or load another, or apply step 1, "
                     "Model and options, with the units it was made in.")
