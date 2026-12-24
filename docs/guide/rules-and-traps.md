@@ -556,7 +556,8 @@ The rules themselves are in
   `::test_a_record_without_copies_loads_as_it_did`.
 - **No run that trains starts on a file PRISM did not read.** A model PRISM holds stays as it was read while
   its file may be edited. A training begun then would simulate the model as it was read, and keep a copy of
-  that, while its own record names the edited file by its digest: it could never be resumed. Guard:
+  that, while its own record names the edited file by its digest: stopped partway, it could not be resumed
+  where the edit changed what a simulation reads. Guard:
   `core.SBI.set_models.refuse_a_file_changed`, which an averaged training and a narrowing round call once, as
   the run starts, before anything is spent. Pinned by
   `tests/test_input_copies.py::test_no_training_is_begun_while_the_models_file_is_not_the_one_prism_read`.

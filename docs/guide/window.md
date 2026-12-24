@@ -49,10 +49,11 @@ model: PRISM holds none. Type or import one in step 1, Model and options." Where
 the last one, Home and every step say that it is gone, and that importing it again brings back what is in use.
 
 **A model put among yours by hand** is seen the next time a part or a step is opened. A model PRISM holds
-stays as PRISM read it, whatever becomes of its file, until any model is saved or imported, which reads every
-model's file again, or PRISM is started again. Its row under Your own models says when that file can be read
-no longer, with why, and no run that trains starts while the file is another one than PRISM read. An average
-already going is not held to it: it begins its next training all the same.
+stays as PRISM read it, whatever becomes of its file, until PRISM is started again or any model is saved or
+imported, which reads every model's file again. One whose file is gone or can be read no longer stays as it
+was read even then, until the next start; its row under Your own models says when its file can be read no
+longer, with why. No run that trains starts while the file is another one than PRISM read. An average already
+going does not look again before its next training: leave the model's file alone while it runs.
 
 Home's first opening with a model and nothing made yet asks "What do you want to do?" and offers **Begin
 parameter inference** and **Read what each part is for**, with **Type an experiment** above them for a
