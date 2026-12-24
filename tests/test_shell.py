@@ -517,6 +517,9 @@ def test_homes_records_name_an_unnamed_record_in_local_time_and_leave_out_what_c
     dated = _summary("calibration", "c1", "", "2026-10-03T14:02:00+05:45")
     made = datetime.fromisoformat(dated.created).astimezone()
     named = ("c1", f"Unnamed calibration, {design.date_text(made)}", made)
+    kept = replace(dated, kind="fit", fit_for="retrain_1")
+    named, unnamed = main_window._home_records(_stand_in_store({"fit": [kept, replace(kept, fit_for=None)]}))
+    assert named.label == "retrain_1" and unnamed.label.startswith("Unnamed unfinished training")
     rows = main_window._home_records(_stand_in_store({"calibration": [dated]}))
     assert [(row.id, row.label, row.made) for row in rows] == [named], "an unnamed record dated in another zone"
 

@@ -599,6 +599,17 @@ _RULE_TABLE = {
 }
 
 
+def test_the_name_of_a_model_that_can_no_longer_be_gone_on_from_is_spoken_as_it_is_written():
+    """The rail speaks a step whose model is gone, or whose units changed, by the model's own name, no letter of it changed;
+    and the step after it by its words."""
+    from core.gui import outdated
+    from tests._fixtures import TYPED_MODEL, sets_draft
+    told = {"model": outdated.Outdated(outdated.UNITS_WORDS, "", "", outdated.NEEDS_THE_STEP)}
+    states = chain.step_states(_session(draft=sets_draft()), outdated=told)
+    assert states[0].spoken == f"Step 1, Model and options. Attention: {TYPED_MODEL}: units changed"
+    assert states[1].spoken.endswith(": needs step 1 applied again")
+
+
 @pytest.mark.parametrize("held, options, step, expected, spoken", list(_RULE_TABLE.values()), ids=list(_RULE_TABLE))
 def test_each_step_reads_as_the_rule_table_says(held, options, step, expected, spoken):
     """One case for each rule of a step's state, the first rule that holds deciding; handed no summary of the checks,

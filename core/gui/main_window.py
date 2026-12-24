@@ -176,8 +176,8 @@ def _local(created):
 
 
 def _home_records(store) -> tuple:
-    """Every record of ``store`` that has a manifest, of every kind, as Home lists it. A kind whose folder cannot be
-    read is left out: Home lists what it can read."""
+    """Every record of ``store`` that has a manifest, of every kind, as Home lists it, a kept training by the name of the
+    posterior it is to make. A kind whose folder cannot be read is left out: Home lists what it can read."""
     listed = {}
     for kind in KIND_DIRS:
         try:
@@ -188,7 +188,7 @@ def _home_records(store) -> tuple:
     for kind, summaries in listed.items():
         for summary in summaries:
             made = _local(summary.created)
-            rows.append(RecordRow(kind, summary.id, record_words.record_label(kind, summary.name, made),
+            rows.append(RecordRow(kind, summary.id, record_words.record_label(kind, summary.name or summary.fit_for, made),
                                   record_words.kind_word(kind), made))
     return tuple(rows)
 

@@ -58,11 +58,13 @@ class StepState:
     def spoken(self) -> str:
         """The step's whole state in one sentence, as its tool tip and its accessible name read it: "Step 5,
         Inference. To come: needs a posterior", "Step 1, Model and options. Done: MYMODEL", "Step 6, Narrowing
-        round. To come"."""
+        round. To come". Of a step whose record or model can no longer be gone on from, the detail begins with its
+        name, which stands as it is."""
         said = f"Step {self.number}, {keys.step(self.key).name}. {self.word}"
         if not self.detail:
             return said
-        detail = self.detail if self.done else self.detail[:1].lower() + self.detail[1:]
+        named = self.done or self.outdated is not None
+        detail = self.detail if named else self.detail[:1].lower() + self.detail[1:]
         return f"{said}: {detail}"
 
 
