@@ -168,7 +168,9 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   ignored by git, and a record does not need them kept: each holds a copy of the files it was made from
   (no plan is shipped; the first is saved from the window).
   Everything generated lives
-  under `Artifacts/<kind>/<name>__<id>/` with a `manifest.json` and a `log.txt` of that run's records
+  under `Artifacts/<kind>/<name>__<id>/` with a `manifest.json`, a copy of each input file it was made
+  from, the model's file, the bounds, the units, the cell and the experiment, as it was read when the run
+  began (`core/artifacts/copies.py`), and a `log.txt` of that run's records
   — every `core` record and Python warning since the outermost public entry began, stamped
   `HH:MM:SS info/warning/error` (`core/runs.py`). The store's code is `core/artifacts/`; the
   `Artifacts/` tree is gitignored. The kinds are priors, posteriors, observations, calibrations,
