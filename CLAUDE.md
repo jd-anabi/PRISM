@@ -279,7 +279,9 @@ tests the fast gate runs, every session guard and per-test check in `tests/conft
   describes the window's). `_fixtures.py` holds the
   shared stand-ins, the builders every window test goes through (`build_window`, `build_part`,
   `build_inference`, `build_run_host`), the tiny real prior+posterior, and `CODE_ROOTS` plus
-  `CODE_FILES`, the directories and top-level files the source scans walk.
+  `CODE_FILES`, the directories and top-level files the source scans walk. `inputs/` holds the hair
+  bundle's 18 files the suites read, held to their bytes (`tests/test_suite_inputs.py`, and
+  `.gitattributes`, which keeps their line ends).
 - `core/tool/` — the command-line tool: `python -m core --help` lists every subcommand (`prior`, a
   typed model's prior built on its own kernel; the sets of recordings `sets`
   (train/average/infer/sbc/ppc/pass-rule/step/input-use/round/timing/smoke); the identifiability report
