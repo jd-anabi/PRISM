@@ -229,16 +229,6 @@ class SimConfig:
         return [row[1] for row in self.params_dict.values()]
 
     @property
-    def inits_tensor(self) -> torch.Tensor:
-        """Initial conditions as a (1, n_vars) tensor. A bounds-built config has no inits until a cell loads."""
-        if not self.inits_dict:
-            raise ValueError(
-                "SimConfig has no initial conditions (built from bounds + units only). Load a ground-truth "
-                "cell file via inject_ground_truth(...) before generating an observation."
-            )
-        return torch.tensor(list(self.inits_dict.values()), dtype=self.hw.dtype, device=self.hw.device).unsqueeze(0)
-
-    @property
     def params_tensor(self) -> torch.Tensor:
         """ND-only ground-truth parameters as a (1, n_params) tensor for the simulator. Requires a loaded cell."""
         self._require_ground_truth()
