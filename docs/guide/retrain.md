@@ -157,10 +157,7 @@ size. For two variables the run ends with the pass rule.
 
 **The memory limit at 6 GiB.** The development runs ran at it, and a full-size simulation of the design
 before sets of recordings ran out of the card's memory without one. It caps what one batch of
-simulations may plan to hold on the card. It also keeps the calibrations quick: with no limit, or one of
-12 GiB or more, the draws of one calibration of the hair bundle took about four minutes in one library
-call for a posterior of one training, and an average of three takes about three times that, where they
-take seconds at 6 GiB.
+simulations may plan to hold on the card.
 
 ## How long it takes
 

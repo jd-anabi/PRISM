@@ -2135,12 +2135,12 @@ A set posterior is judged by one rule (`core.SBI.set_pass_rule.pass_rule_sets`; 
   A posterior of two variables runs each design with both and again with the position alone, its
   predictive checks reading both variables' tests and draws with both: on the average of three
   one-hour trainings of `development-two`, about 6 minutes at the spontaneous pair, 4 at the bench
-  design and 201 at the largest, about three and a half hours in all. **With no memory limit set, or a
-  large one, a calibration's draws can take minutes where they take seconds under a limit of 6 GiB**: at 8
-  GiB or more for a model of four to six parameters, and at 12 GiB or more for the hair bundle, its 1,000
-  observations of 1,000 draws are drawn in one piece, past the size at which one step of the library that
-  draws them goes from under a millisecond to many seconds. The draws of a posterior of one training took
-  about four minutes so, at one design, and those of an average of three take about three times that.
+  design and 201 at the largest, about three and a half hours in all. **However much memory
+  there is, a calibration draws fewer than 2^19 draws at a time** (`set_calibration.CARD_DRAWS`): from that
+  size on, one step of the library that draws them goes from under a millisecond to many seconds, and
+  1,000 observations of 1,000 draws taken in one piece took about four minutes for a posterior of one
+  training, where 512 observations at a time take about a second and a half. Under a memory limit of 6 GiB
+  the batch is the same 512, so the draws of a seed are what they were.
   The window's Checks step runs the three designs one after another, or one design alone.
 - **What was measured.** In December 2026 single six-hour trainings of the development experiment
   missed the rule at two seeds of three; two averages of three such trainings, from six seeds,

@@ -74,8 +74,9 @@ not finite is left out of its observation's ranks and spread, in every parameter
 alone, and counted; while every draw is finite they are read as they always were, bit for bit. The draws are drawn in
 batches
 sized by the room the memory limit leaves on the card (``DRAW_SHARE`` of it, a batch's memory measured on a small one
-times ``set_training.MARGIN``), as many observations a batch as hold all their draws, a power of two, or one
-observation's draws a power of two at a time; on the processor ``PROCESSOR_DRAWS`` draws a batch. The same seed gives
+times ``set_training.MARGIN``) and by ``CARD_DRAWS`` draws at most, as many observations a batch as hold all their
+draws, a power of two, or one observation's draws a power of two at a time; on the processor ``PROCESSOR_DRAWS`` draws
+a batch. The same seed gives
 the same truths and observations, bit for bit, and the same draws where the batches are the same.
 
 THE RESULTS (``calibration_results``). For each parameter, in the box's order: its rank, the number of draws below its
@@ -180,6 +181,9 @@ HALF_STEP = 2
 #: ``_PROBE_OBSERVATIONS`` observations by ``_PROBE_DRAWS`` draws.
 DRAW_SHARE = 0.5
 PROCESSOR_DRAWS = 2 ** 16
+#: The most draws a batch takes on the card, whatever room there is: from 2^19 on, one triangular solve inside the flow
+#: goes from under a millisecond to seconds, and 1,000 observations of 1,000 draws from about a second to minutes.
+CARD_DRAWS = 2 ** 19 - 1
 _PROBE_OBSERVATIONS, _PROBE_DRAWS = 8, 64
 
 
@@ -604,7 +608,7 @@ def _draw_batch(estimator, condition: torch.Tensor, n_samples: int) -> tuple[int
             peak = torch.cuda.max_memory_allocated(device) - before
         each = max(1.0, set_training.MARGIN * peak / (observations * draws))
         room = DRAW_SHARE * 4 * memory.sim_memory_budget_elements(device, torch.float32)
-        fit = max(1, int(room // each))
+        fit = min(CARD_DRAWS, max(1, int(room // each)))
     if fit >= n_samples:
         return min(rows, 2 ** int(math.log2(fit // n_samples))), n_samples
     return 1, 2 ** int(math.log2(fit))

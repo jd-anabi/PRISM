@@ -40,6 +40,7 @@ control beside it.
 
 Everything is written to the suites' temp store; the models are registered from their files and taken out again.
 """
+import contextlib
 import hashlib
 import json
 import logging
@@ -1023,6 +1024,30 @@ def test_ranking_lets_each_batch_of_draws_go_before_the_next_is_drawn(monkeypatc
     ranks, _spreads, finite = set_calibration.ranked(Flow(), torch.zeros((2, 5)), torch.zeros((2, 3)), 10)
     assert alive == [0] * 6, alive
     assert finite.tolist() == [10, 10] and int(ranks.max()) <= 10
+
+
+def test_a_batch_of_draws_on_the_card_stays_under_the_size_its_solve_turns_slow_at(monkeypatch):
+    """However much room the card has, a batch holds fewer than 2^19 draws, the size from which one triangular solve
+    inside the flow takes seconds: 1,000 observations of 1,000 draws go 512 at a time, the batch a limit of 6 GiB gives,
+    and an observation of a million draws 2^18 at a time. With little room the room decides, as it did."""
+    class Condition:
+        shape, device = (1000, 4), torch.device("cuda")
+
+        def __getitem__(self, _rows):
+            return self
+
+    monkeypatch.setattr(torch.random, "fork_rng", lambda devices: contextlib.nullcontext())
+    for name, value in (("synchronize", None), ("reset_peak_memory_stats", None), ("memory_allocated", 0),
+                        ("max_memory_allocated", 1)):
+        monkeypatch.setattr(torch.cuda, name, lambda _device, value=value: value)
+    flow = SimpleNamespace(sample=lambda _shape, _condition: None)
+    room = {}
+    monkeypatch.setattr(set_calibration.memory, "sim_memory_budget_elements", lambda _device, _dtype: room["elements"])
+    room["elements"] = 2 ** 40
+    assert set_calibration._draw_batch(flow, Condition(), 1000) == (512, 1000)
+    assert set_calibration._draw_batch(flow, Condition(), 10 ** 6) == (1, 2 ** 18)
+    room["elements"] = 2 ** 16                 # half of four bytes each: 131,072 draws of a byte
+    assert set_calibration._draw_batch(flow, Condition(), 1000) == (128, 1000)
 
 
 def test_ranked_with_a_hook_ranks_to_the_bit_as_without_and_shows_it_every_draw(monkeypatch):
